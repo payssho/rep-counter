@@ -109,21 +109,39 @@ fun ScreenTitle(title: String, subtitle: String? = null) {
 private fun NowBarHint() {
     val context = LocalContext.current
     if (android.os.Build.VERSION.SDK_INT < 36 || LiveNotifier.canPostPromoted(context)) return
+    // Samsung réserve la Now Bar à une liste d'apps : pour les autres, il faut l'option
+    // développeur « Live notifications for all apps ». La page Android standard n'existe pas.
+    val samsung = android.os.Build.MANUFACTURER.equals("samsung", ignoreCase = true)
     Text(
-        "Affichage live désactivé · Activer",
+        if (samsung) "Now Bar : active « Notifications live pour toutes les applis » dans les options de développement"
+        else "Affichage live désactivé · Activer",
         color = TextSecondary,
         fontSize = 14.sp,
         textAlign = TextAlign.Center,
         modifier = Modifier
             .fillMaxWidth()
             .padding(bottom = 12.dp)
-            .pressable {
-                context.startActivity(
-                    android.content.Intent(android.provider.Settings.ACTION_APP_NOTIFICATION_PROMOTION_SETTINGS)
-                        .putExtra(android.provider.Settings.EXTRA_APP_PACKAGE, context.packageName)
-                )
-            },
+            .pressable { openLiveSettings(context, samsung) },
     )
+}
+
+/** Ouvre la première page de réglages qui existe sur l'appareil (jamais de plantage). */
+private fun openLiveSettings(context: android.content.Context, samsung: Boolean) {
+    val pkg = context.packageName
+    val candidates = buildList {
+        if (samsung) add(android.content.Intent(android.provider.Settings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS))
+        add(
+            android.content.Intent(android.provider.Settings.ACTION_APP_NOTIFICATION_PROMOTION_SETTINGS)
+                .putExtra(android.provider.Settings.EXTRA_APP_PACKAGE, pkg)
+        )
+        add(
+            android.content.Intent(android.provider.Settings.ACTION_APP_NOTIFICATION_SETTINGS)
+                .putExtra(android.provider.Settings.EXTRA_APP_PACKAGE, pkg)
+        )
+    }
+    for (intent in candidates) {
+        if (runCatching { context.startActivity(intent.addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)) }.isSuccess) return
+    }
 }
 
 // ---------------------------------------------------------------- Onglet Presets
