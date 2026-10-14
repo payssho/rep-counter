@@ -5,8 +5,6 @@ import android.app.PendingIntent
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
-import android.media.AudioManager
-import android.media.ToneGenerator
 import android.os.Build
 import android.os.VibrationAttributes
 import android.os.VibrationEffect
@@ -15,17 +13,9 @@ import android.os.VibratorManager
 import android.service.quicksettings.TileService
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import org.json.JSONObject
 
-/** Réglages du minuteur : X séries de [workSec] secondes, [restSec] secondes de repos entre chaque. */
-data class TimerConfig(
-    val sets: Int = 4,
-    val workSec: Int = 30,
-    val restSec: Int = 150,
-) {
-    val totalSec get() = sets * workSec + (sets - 1) * restSec
-}
-
-enum class Phase { WORK, REST }
+enum class Phase { PREP, WORK, REST, TRANSITION }
 enum class Status { IDLE, RUNNING, PAUSED, DONE }
 
 /**
@@ -43,33 +33,45 @@ data class TimerState(
     val isActive get() = status == Status.RUNNING || status == Status.PAUSED
 
     val phaseDurationMs: Long
-        get() = 1000L * if (phase == Phase.WORK) config.workSec else config.restSec
+        get() = 1000L * when (phase) {
+            Phase.PREP -> config.prepSec
+            Phase.WORK -> config.workSec
+            Phase.REST -> config.restSec
+            Phase.TRANSITION -> config.transitionSec
+        }
 
     fun remainingMs(now: Long = System.currentTimeMillis()): Long = when (status) {
-        Status.RUNNING -> (phaseEndsAt - now).coerceAtLeast(0)
+        Status.RUNNING -> (phaseEndsAt - now).coerceIn(0, phaseDurationMs)
         Status.PAUSED -> pausedRemainingMs
-        Status.IDLE -> 1000L * config.workSec
+        Status.IDLE -> phaseDurationMs
         Status.DONE -> 0
     }
 
-    /** Secondes écoulées depuis le début de la séance (pour la barre de progression). */
+    /** Secondes écoulées depuis le début de la séance (barre de progression de la notification). */
     fun elapsedSec(now: Long = System.currentTimeMillis()): Int {
         val c = config
-        val before = (set - 1) * (c.workSec + c.restSec) + if (phase == Phase.REST) c.workSec else 0
-        val inPhase = ((phaseDurationMs - remainingMs(now)) / 1000).toInt()
-        return when (status) {
-            Status.DONE -> c.totalSec
-            Status.IDLE -> 0
-            else -> (before + inPhase).coerceIn(0, c.totalSec)
+        if (status == Status.DONE) return c.totalSec
+        if (status == Status.IDLE) return 0
+        val before = when (phase) {
+            Phase.PREP -> 0
+            Phase.WORK -> c.prepSec + (set - 1) * (c.workSec + c.restSec)
+            Phase.REST -> c.prepSec + (set - 1) * (c.workSec + c.restSec) + c.workSec
+            Phase.TRANSITION -> c.totalSec - c.transitionSec
         }
+        val inPhase = ((phaseDurationMs - remainingMs(now)) / 1000).toInt()
+        return (before + inPhase).coerceIn(0, c.totalSec)
     }
 }
 
 object TimerEngine {
-    private const val PREFS = "timer"
+    private const val PREFS = "timer_v2"
 
     private val _state = MutableStateFlow(TimerState())
     val state: StateFlow<TimerState> = _state
+
+    /** Réglages de l'onglet Minuteur (sans preset), gardés d'une fois sur l'autre. */
+    private val _quick = MutableStateFlow(TimerConfig())
+    val quick: StateFlow<TimerConfig> = _quick
 
     private var loaded = false
 
@@ -81,22 +83,21 @@ object TimerEngine {
     fun ensureLoaded(context: Context) {
         if (loaded) return
         val p = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        _quick.value = p.getString("quick", null)?.let { runCatching { TimerConfig.fromJson(JSONObject(it)) }.getOrNull() }
+            ?: TimerConfig()
         _state.value = TimerState(
-            config = TimerConfig(
-                sets = p.getInt("sets", 4),
-                workSec = p.getInt("workSec", 30),
-                restSec = p.getInt("restSec", 150),
-            ),
+            config = p.getString("config", null)?.let { runCatching { TimerConfig.fromJson(JSONObject(it)) }.getOrNull() }
+                ?: _quick.value,
             status = Status.entries[p.getInt("status", 0)],
             set = p.getInt("set", 1),
-            phase = Phase.entries[p.getInt("phase", 0)],
+            phase = Phase.entries[p.getInt("phase", 1)],
             phaseEndsAt = p.getLong("phaseEndsAt", 0),
             pausedRemainingMs = p.getLong("pausedRemainingMs", 0),
         )
         loaded = true
     }
 
-    /** Rattrape les phases terminées pendant que l'app était en arrière-plan. */
+    /** Rattrape les phases terminées pendant que l'app était en arrière-plan (sans son). */
     fun refresh(context: Context) {
         ensureLoaded(context)
         catchUp(context)
@@ -104,17 +105,19 @@ object TimerEngine {
 
     // ---- Actions ----
 
-    fun setConfig(context: Context, config: TimerConfig) = update(context) {
-        if (it.isActive) it else it.copy(config = config, status = Status.IDLE)
+    fun setQuick(context: Context, config: TimerConfig) {
+        ensureLoaded(context)
+        // Le minuteur rapide n'a ni préparation ni temps entre exercices.
+        val c = config.copy(name = "", prepSec = 0, transitionSec = 0)
+        _quick.value = c
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+            .putString("quick", c.toJson().toString()).apply()
     }
 
-    fun start(context: Context) = update(context) {
-        it.copy(
-            status = Status.RUNNING,
-            set = 1,
-            phase = Phase.WORK,
-            phaseEndsAt = System.currentTimeMillis() + 1000L * it.config.workSec,
-        )
+    fun start(context: Context, config: TimerConfig) = update(context) {
+        val first = if (config.prepSec > 0) Phase.PREP else Phase.WORK
+        val s = TimerState(config = config, status = Status.RUNNING, set = 1, phase = first)
+        s.copy(phaseEndsAt = System.currentTimeMillis() + s.phaseDurationMs)
     }
 
     fun togglePause(context: Context) = update(context) {
@@ -128,13 +131,19 @@ object TimerEngine {
 
     /** Passe directement à la phase suivante (ex. sauter le repos). */
     fun skip(context: Context) = update(context) {
-        if (it.isActive) next(it, System.currentTimeMillis()) else it
+        if (!it.isActive) return@update it
+        val n = next(it, System.currentTimeMillis())
+        // Passer une phase en pause relance le minuteur.
+        if (n.status == Status.DONE) n else n.copy(status = Status.RUNNING)
     }
 
     fun stop(context: Context) = update(context) { it.copy(status = Status.IDLE, set = 1, phase = Phase.WORK) }
 
-    /** Appelé par l'alarme de fin de phase. */
-    fun onPhaseAlarm(context: Context) {
+    /**
+     * Fin de phase (service ou alarme de secours). Joue le signal seulement si la phase
+     * a vraiment changé, pour ne pas doubler le bip.
+     */
+    fun onPhaseEnd(context: Context) {
         ensureLoaded(context)
         val before = _state.value
         catchUp(context)
@@ -148,8 +157,8 @@ object TimerEngine {
         var s = _state.value
         val now = System.currentTimeMillis()
         var changed = false
-        // Tolérance de 300 ms : l'alarme peut arriver un poil avant l'échéance.
-        while (s.status == Status.RUNNING && s.phaseEndsAt <= now + 300) {
+        // Tolérance de 150 ms : l'échéance peut être atteinte un poil en avance.
+        while (s.status == Status.RUNNING && s.phaseEndsAt <= now + 150) {
             s = next(s, s.phaseEndsAt)
             changed = true
         }
@@ -163,15 +172,21 @@ object TimerEngine {
     /** Phase suivante, démarrée à l'instant [from]. */
     private fun next(s: TimerState, from: Long): TimerState {
         val c = s.config
-        val wasPaused = s.status == Status.PAUSED
-        val n = when {
-            s.phase == Phase.WORK && s.set >= c.sets -> return s.copy(status = Status.DONE)
-            s.phase == Phase.WORK && c.restSec > 0 ->
-                s.copy(phase = Phase.REST, phaseEndsAt = from + 1000L * c.restSec)
-            else -> s.copy(phase = Phase.WORK, set = s.set + 1, phaseEndsAt = from + 1000L * c.workSec)
+        fun go(phase: Phase, set: Int = s.set): TimerState {
+            val n = s.copy(phase = phase, set = set)
+            return n.copy(phaseEndsAt = from + n.phaseDurationMs)
         }
-        // Passer une phase en pause relance le minuteur.
-        return if (wasPaused) n.copy(status = Status.RUNNING) else n
+        return when (s.phase) {
+            Phase.PREP -> go(Phase.WORK)
+            Phase.WORK -> when {
+                s.set < c.sets && c.restSec > 0 -> go(Phase.REST)
+                s.set < c.sets -> go(Phase.WORK, s.set + 1)
+                c.transitionSec > 0 -> go(Phase.TRANSITION)
+                else -> s.copy(status = Status.DONE)
+            }
+            Phase.REST -> go(Phase.WORK, s.set + 1)
+            Phase.TRANSITION -> s.copy(status = Status.DONE)
+        }
     }
 
     private inline fun update(context: Context, transform: (TimerState) -> TimerState) {
@@ -182,9 +197,10 @@ object TimerEngine {
         sync(context.applicationContext, s)
     }
 
-    /** Propage l'état : notification live, tuile, alarme de fin de phase. */
+    /** Propage l'état : notification live, service (bips), tuile, alarme de secours. */
     fun sync(context: Context, s: TimerState = current(context)) {
         LiveNotifier.update(context, s)
+        if (s.status == Status.RUNNING) TimerService.ensureRunning(context) else TimerService.stop(context)
         runCatching {
             TileService.requestListeningState(context, ComponentName(context, ChronoTileService::class.java))
         }
@@ -193,9 +209,7 @@ object TimerEngine {
 
     private fun save(context: Context, s: TimerState) {
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
-            .putInt("sets", s.config.sets)
-            .putInt("workSec", s.config.workSec)
-            .putInt("restSec", s.config.restSec)
+            .putString("config", s.config.toJson().toString())
             .putInt("status", s.status.ordinal)
             .putInt("set", s.set)
             .putInt("phase", s.phase.ordinal)
@@ -204,16 +218,23 @@ object TimerEngine {
             .apply()
     }
 
+    /** Alarme exacte de secours : fait avancer la phase même si le service a été tué. */
     private fun scheduleAlarm(context: Context, at: Long) {
+        val pending = alarmIntent(context, ActionReceiver.ACTION_PHASE_END, 0)
         val alarms = context.getSystemService(AlarmManager::class.java)
-        val pending = PendingIntent.getBroadcast(
-            context,
-            0,
-            Intent(context, ActionReceiver::class.java).setAction(ActionReceiver.ACTION_PHASE_END),
-            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
-        )
         alarms.cancel(pending)
-        if (at <= 0) return
+        if (at > 0) setExact(context, at, pending)
+    }
+
+    fun alarmIntent(context: Context, action: String, code: Int): PendingIntent = PendingIntent.getBroadcast(
+        context,
+        code,
+        Intent(context, ActionReceiver::class.java).setAction(action),
+        PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+    )
+
+    fun setExact(context: Context, at: Long, pending: PendingIntent) {
+        val alarms = context.getSystemService(AlarmManager::class.java)
         val canExact = Build.VERSION.SDK_INT < Build.VERSION_CODES.S || alarms.canScheduleExactAlarms()
         if (canExact) {
             alarms.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, pending)
@@ -232,11 +253,7 @@ object Feedback {
             else -> longArrayOf(0, 200, 120, 200)
         }
         vibrate(context, pattern)
-        runCatching {
-            val tone = ToneGenerator(AudioManager.STREAM_ALARM, 80)
-            tone.startTone(ToneGenerator.TONE_PROP_BEEP2, 400)
-            android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({ tone.release() }, 600)
-        }
+        SoftBeep.go()
     }
 
     private fun vibrate(context: Context, pattern: LongArray) {

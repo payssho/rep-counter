@@ -40,7 +40,12 @@ class ChronoTileService : TileService() {
     override fun onClick() {
         super.onClick()
         val s = TimerEngine.current(applicationContext)
-        if (s.isActive) TimerEngine.togglePause(applicationContext) else TimerEngine.start(applicationContext)
+        when (s.status) {
+            Status.RUNNING, Status.PAUSED -> TimerEngine.togglePause(applicationContext)
+            // Terminé : relance la même séance ; au repos : le minuteur rapide.
+            Status.DONE -> TimerEngine.start(applicationContext, s.config)
+            Status.IDLE -> TimerEngine.start(applicationContext, TimerEngine.quick.value)
+        }
         render()
     }
 
@@ -58,7 +63,11 @@ class ChronoTileService : TileService() {
         val subtitle: String
         when (s.status) {
             Status.RUNNING, Status.PAUSED -> {
-                label = "Série ${s.set}/${c.sets}"
+                label = when (s.phase) {
+                    Phase.PREP -> "Préparation"
+                    Phase.TRANSITION -> "Exo suivant"
+                    else -> "Série ${s.set}/${c.sets}"
+                }
                 val time = formatRemaining(s.remainingMs())
                 subtitle = when {
                     s.status == Status.PAUSED -> "⏸ $time"
@@ -71,8 +80,9 @@ class ChronoTileService : TileService() {
                 subtitle = "Toucher pour relancer"
             }
             Status.IDLE -> {
+                val q = TimerEngine.quick.value
                 label = getString(R.string.tile_label)
-                subtitle = "${c.sets} × ${formatSec(c.workSec.toLong())}"
+                subtitle = "${q.sets} × ${formatSec(q.workSec.toLong())}"
             }
         }
 

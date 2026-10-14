@@ -4,14 +4,16 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 
-/** Boutons de la notification live et alarme de fin de phase. */
+/** Boutons de la notification live, alarme de fin de phase et relance du service. */
 class ActionReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         when (intent.action) {
             ACTION_TOGGLE -> TimerEngine.togglePause(context)
             ACTION_SKIP -> TimerEngine.skip(context)
             ACTION_STOP -> TimerEngine.stop(context)
-            ACTION_PHASE_END -> TimerEngine.onPhaseAlarm(context)
+            ACTION_PHASE_END -> TimerEngine.onPhaseEnd(context)
+            ACTION_ENSURE_SERVICE ->
+                if (TimerEngine.current(context).status == Status.RUNNING) TimerService.startDirect(context)
         }
     }
 
@@ -20,5 +22,6 @@ class ActionReceiver : BroadcastReceiver() {
         const val ACTION_SKIP = "fr.marius.repcounter.SKIP"
         const val ACTION_STOP = "fr.marius.repcounter.STOP"
         const val ACTION_PHASE_END = "fr.marius.repcounter.PHASE_END"
+        const val ACTION_ENSURE_SERVICE = "fr.marius.repcounter.ENSURE_SERVICE"
     }
 }

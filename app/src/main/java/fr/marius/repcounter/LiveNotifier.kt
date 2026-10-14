@@ -21,10 +21,24 @@ import android.os.Bundle
  */
 object LiveNotifier {
     const val CHANNEL_LIVE = "live_timer"
-    private const val ID_LIVE = 1
+    const val ID_LIVE = 1
 
     val WORK_COLOR = Color.parseColor("#C6F432")
     val REST_COLOR = Color.parseColor("#7CC8FF")
+    val PREP_COLOR = Color.parseColor("#FFB547")
+
+    fun phaseColor(phase: Phase) = when (phase) {
+        Phase.WORK -> WORK_COLOR
+        Phase.REST -> REST_COLOR
+        Phase.PREP, Phase.TRANSITION -> PREP_COLOR
+    }
+
+    fun phaseLabel(phase: Phase) = when (phase) {
+        Phase.PREP -> "Préparation"
+        Phase.WORK -> "Travail"
+        Phase.REST -> "Repos"
+        Phase.TRANSITION -> "Exo suivant"
+    }
 
     fun createChannels(context: Context) {
         val nm = context.getSystemService(NotificationManager::class.java)
@@ -65,25 +79,28 @@ object LiveNotifier {
         nm.notify(ID_LIVE, build(context, s))
     }
 
-    private fun build(context: Context, s: TimerState): Notification {
+    fun build(context: Context, s: TimerState): Notification {
         val now = System.currentTimeMillis()
         val c = s.config
         val paused = s.status == Status.PAUSED
-        val resting = s.phase == Phase.REST
-        val color = if (resting) REST_COLOR else WORK_COLOR
+        val color = phaseColor(s.phase)
+        val phaseLabel = phaseLabel(s.phase)
 
-        val title = "Série ${s.set}/${c.sets}"
-        val text = when {
-            paused -> "En pause · ${formatRemaining(s.remainingMs(now))}"
-            resting -> "Repos"
-            else -> "Travail"
+        val title = when (s.phase) {
+            Phase.PREP -> "Préparation"
+            Phase.TRANSITION -> "Exo suivant"
+            else -> "Série ${s.set}/${c.sets}"
+        }
+        val text = buildString {
+            if (paused) append("En pause · ${formatRemaining(s.remainingMs(now))}") else append(phaseLabel)
+            if (c.name.isNotBlank()) append(" · ${c.name}")
         }
 
         val b = Notification.Builder(context, CHANNEL_LIVE)
             .setSmallIcon(R.drawable.ic_timer)
             .setContentTitle(title)
             .setContentText(text)
-            .setSubText(if (resting) "Repos" else "Travail")
+            .setSubText(phaseLabel)
             .setOngoing(true)
             .setOnlyAlertOnce(true)
             .setCategory(Notification.CATEGORY_STOPWATCH)
@@ -109,7 +126,7 @@ object LiveNotifier {
         }
 
         b.addAction(action(context, ActionReceiver.ACTION_TOGGLE, if (paused) "Reprendre" else "Pause"))
-        b.addAction(action(context, ActionReceiver.ACTION_SKIP, if (resting) "Passer le repos" else "Passer"))
+        b.addAction(action(context, ActionReceiver.ACTION_SKIP, if (s.phase == Phase.REST) "Passer le repos" else "Passer"))
         b.addAction(action(context, ActionReceiver.ACTION_STOP, "Arrêter"))
 
         b.addExtras(Bundle().apply {
@@ -123,11 +140,15 @@ object LiveNotifier {
     private fun progressStyle(s: TimerState, now: Long): Notification.ProgressStyle {
         val c = s.config
         val style = Notification.ProgressStyle()
+        if (c.prepSec > 0) style.addProgressSegment(Notification.ProgressStyle.Segment(c.prepSec).setColor(PREP_COLOR))
         for (i in 1..c.sets) {
             style.addProgressSegment(Notification.ProgressStyle.Segment(c.workSec).setColor(WORK_COLOR))
             if (i < c.sets && c.restSec > 0) {
                 style.addProgressSegment(Notification.ProgressStyle.Segment(c.restSec).setColor(REST_COLOR))
             }
+        }
+        if (c.transitionSec > 0) {
+            style.addProgressSegment(Notification.ProgressStyle.Segment(c.transitionSec).setColor(PREP_COLOR))
         }
         return style.setProgress(s.elapsedSec(now))
     }
