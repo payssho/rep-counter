@@ -4,13 +4,19 @@ Compteur de répétitions ultra simple pour la salle, pensé pour les Samsung Ga
 
 ## Ce que fait l'app
 
-Un minuteur de séries, rien de plus :
+Trois onglets en bas de l'écran :
 
-- **Réglages** : nombre de séries, durée de travail, durée de repos (les derniers réglages sont gardés).
-- **Minuteur** : grand compte à rebours, anneau de progression, « Série 1 / 4 », Pause et Passer.
-  Vibration + bip à chaque changement de phase, même écran verrouillé. Maintenir pour arrêter.
+- **Minuteur** : minuteur de séries sans preset (séries, travail, repos ; derniers réglages gardés).
+- **Presets** : liste de presets nommés, création, modification, suppression, bouton ▶ pour lancer.
+  Un preset peut ajouter un temps de **préparation** avant la première série et un **temps avant l'exo suivant** après la dernière.
+- **Chrono** : chronomètre simple (démarrer, pause, réinitialiser).
+
+Pendant une séance : grand compte à rebours, anneau, « Série 1 / 4 » avec une pastille par série, Pause et Passer,
+« Maintenir pour arrêter » avec une jauge rouge. Vibration à chaque changement de phase et **bips doux 3-2-1**
+avant la fin de chaque phase (volume média, la musique continue).
+
 - **Notification live** : « Série 1/4 » et le temps qui descend, avec Pause / Passer / Arrêter.
-  Sur Android 16, demandée en *Live Update* (chip, Now Bar sur One UI 8) avec une barre segmentée travail/repos.
+  Sur Android 16, demandée en *Live Update* (chip, Now Bar sur One UI 8) avec une barre segmentée.
 - **Tuile « Minuteur »** du panneau rapide : « Série 1/4 » + temps restant. Appui : démarrer / pause.
 
 ## Installer
