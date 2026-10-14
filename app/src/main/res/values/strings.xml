@@ -1,4 +1,4 @@
 <resources>
     <string name="app_name">Rep Counter</string>
-    <string name="tile_label">Chrono</string>
+    <string name="tile_label">Minuteur</string>
 </resources>

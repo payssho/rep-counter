@@ -12,9 +12,8 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 
 /**
- * Tuile "Chrono" du panneau de réglages rapides.
- * Appui : démarre / met en pause le chrono. Appui long : ouvre l'app.
- * Tant que le panneau est ouvert, le temps est rafraîchi chaque seconde.
+ * Tuile du panneau rapide : « Série 1/4 » et le temps restant qui descend.
+ * Appui : démarre, met en pause ou reprend. Appui long : ouvre l'app.
  */
 class ChronoTileService : TileService() {
     private val scope = MainScope()
@@ -26,7 +25,8 @@ class ChronoTileService : TileService() {
         ticker = scope.launch {
             while (isActive) {
                 render()
-                delay(1000)
+                // Se cale sur le changement de seconde pour un décompte régulier.
+                delay(1000 - System.currentTimeMillis() % 1000 + 20)
             }
         }
     }
@@ -39,7 +39,8 @@ class ChronoTileService : TileService() {
 
     override fun onClick() {
         super.onClick()
-        WorkoutRepository.toggleChrono(applicationContext)
+        val s = TimerEngine.current(applicationContext)
+        if (s.isActive) TimerEngine.togglePause(applicationContext) else TimerEngine.start(applicationContext)
         render()
     }
 
@@ -50,23 +51,38 @@ class ChronoTileService : TileService() {
 
     private fun render() {
         val tile = qsTile ?: return
-        val s = WorkoutRepository.current(applicationContext)
-        val now = System.currentTimeMillis()
-        val resting = s.isResting(now)
+        val s = TimerEngine.current(applicationContext)
+        val c = s.config
+
+        val label: String
+        val subtitle: String
+        when (s.status) {
+            Status.RUNNING, Status.PAUSED -> {
+                label = "Série ${s.set}/${c.sets}"
+                val time = formatRemaining(s.remainingMs())
+                subtitle = when {
+                    s.status == Status.PAUSED -> "⏸ $time"
+                    s.phase == Phase.REST -> "Repos $time"
+                    else -> time
+                }
+            }
+            Status.DONE -> {
+                label = "Terminé"
+                subtitle = "Toucher pour relancer"
+            }
+            Status.IDLE -> {
+                label = getString(R.string.tile_label)
+                subtitle = "${c.sets} × ${formatSec(c.workSec.toLong())}"
+            }
+        }
 
         tile.icon = Icon.createWithResource(this, R.drawable.ic_timer)
-        tile.state = if (s.chronoRunning || resting) Tile.STATE_ACTIVE else Tile.STATE_INACTIVE
-        val time = if (resting) formatDuration(s.restRemaining(now) + 999) else formatDuration(s.chronoElapsed(now))
-        val label = when {
-            resting -> "Repos"
-            s.hasExercise && !s.finished -> "Série ${s.currentSet}/${s.totalSets}"
-            else -> getString(R.string.tile_label)
-        }
+        tile.state = if (s.status == Status.RUNNING) Tile.STATE_ACTIVE else Tile.STATE_INACTIVE
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             tile.label = label
-            tile.subtitle = time
+            tile.subtitle = subtitle
         } else {
-            tile.label = "$label $time"
+            tile.label = "$label $subtitle"
         }
         tile.updateTile()
     }

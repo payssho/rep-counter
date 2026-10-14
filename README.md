@@ -4,23 +4,22 @@ Compteur de répétitions ultra simple pour la salle, pensé pour les Samsung Ga
 
 ## Ce que fait l'app
 
-- **Presets d'exercices** : nom, séries, reps, temps de repos. Ajout / modification / suppression.
-- **Compteur de reps** : une grande zone à toucher pour +1, un bouton −1, « Série terminée ».
-- **Repos automatique** après chaque série, avec vibration à la fin (même écran verrouillé), +30 s ou « Passer ».
-- **Chrono de séance** qui démarre tout seul avec le premier exercice.
-- **Notification live** : chrono qui défile sur l'écran verrouillé, avec boutons +1 rep / Série finie / Pause.
-  - Android 16 : demande la promotion en *Live Update* (chip dans la barre d'état).
-  - Samsung One UI : déclare la compatibilité *Live notifications* (Now Bar) et fournit les infos attendues.
-- **Tuile « Chrono » du panneau rapide** : un appui démarre / met en pause, le temps s'affiche sous le nom.
-  Appui long : ouvre l'app.
+Un minuteur de séries, rien de plus :
+
+- **Réglages** : nombre de séries, durée de travail, durée de repos (les derniers réglages sont gardés).
+- **Minuteur** : grand compte à rebours, anneau de progression, « Série 1 / 4 », Pause et Passer.
+  Vibration + bip à chaque changement de phase, même écran verrouillé. Maintenir pour arrêter.
+- **Notification live** : « Série 1/4 » et le temps qui descend, avec Pause / Passer / Arrêter.
+  Sur Android 16, demandée en *Live Update* (chip, Now Bar sur One UI 8) avec une barre segmentée travail/repos.
+- **Tuile « Minuteur »** du panneau rapide : « Série 1/4 » + temps restant. Appui : démarrer / pause.
 
 ## Installer
 
 1. Sur le téléphone, ouvre https://github.com/payssho/rep-counter/releases/tag/latest (connecté à GitHub) et télécharge `rep-counter.apk`.
 2. Installe-le (autorise « sources inconnues » pour ton navigateur quand Android le demande).
 3. Au premier lancement, accepte les notifications.
-4. Dans l'app, touche **« Ajouter la tuile Chrono au panneau rapide »**, ou ajoute-la à la main via le crayon ✏️ du panneau.
-5. Sur Android 16, si le bouton **« Autoriser l'affichage live »** apparaît, active l'option.
+4. Ajoute la tuile « Minuteur » via le crayon ✏️ du panneau rapide.
+5. Sur Android 16, si « Affichage live désactivé · Activer » apparaît, touche-le et active l'option.
 
 ## Now Bar Samsung : ce qu'il faut savoir
 

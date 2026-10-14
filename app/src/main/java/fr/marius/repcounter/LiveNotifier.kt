@@ -12,41 +12,34 @@ import android.os.Build
 import android.os.Bundle
 
 /**
- * Notification "live" du chrono.
+ * Notification "live" du minuteur : « Série 1/4 » + compte à rebours.
  *
- * - Android 16+ : demande la promotion en Live Update (chip dans la barre d'état,
- *   affichage en haut de l'écran verrouillé). One UI 8 s'appuie sur ce mécanisme
- *   pour la Now Bar.
- * - Samsung One UI 7+ : ajoute les extras "ongoingActivityNoti" lus par les
- *   Live notifications / Now Bar. Ces clés ne sont pas documentées publiquement ;
- *   elles sont ignorées sans erreur si le système ne les connaît pas.
+ * - Android 16 : demandée en Live Update (chip dans la barre d'état, Now Bar sur One UI 8),
+ *   avec une barre de progression segmentée (une couleur par phase).
+ * - Samsung One UI 7 : extras "ongoingActivityNoti" des Live notifications (non documentés,
+ *   ignorés sans erreur ailleurs).
  */
 object LiveNotifier {
-    const val CHANNEL_LIVE = "live_chrono"
-    const val CHANNEL_REST_DONE = "rest_done"
+    const val CHANNEL_LIVE = "live_timer"
     private const val ID_LIVE = 1
-    private const val ID_REST_DONE = 2
 
-    // Valeur de Notification.EXTRA_REQUEST_PROMOTED_ONGOING (Android 16).
-    private const val EXTRA_REQUEST_PROMOTED_ONGOING = "android.requestPromotedOngoing"
-
-    private val accent = Color.parseColor("#C6F432")
+    val WORK_COLOR = Color.parseColor("#C6F432")
+    val REST_COLOR = Color.parseColor("#7CC8FF")
 
     fun createChannels(context: Context) {
         val nm = context.getSystemService(NotificationManager::class.java)
-        // Importance par défaut (les Live Updates refusent IMPORTANCE_MIN), mais silencieuse.
-        val live = NotificationChannel(CHANNEL_LIVE, "Chrono en cours", NotificationManager.IMPORTANCE_DEFAULT).apply {
+        // Live Updates refusées en IMPORTANCE_MIN : importance par défaut, mais silencieuse
+        // (le bip et la vibration de changement de phase sont gérés par Feedback).
+        val live = NotificationChannel(CHANNEL_LIVE, "Minuteur en cours", NotificationManager.IMPORTANCE_DEFAULT).apply {
             setSound(null, null)
             enableVibration(false)
             setShowBadge(false)
             lockscreenVisibility = Notification.VISIBILITY_PUBLIC
         }
-        val restDone = NotificationChannel(CHANNEL_REST_DONE, "Fin du repos", NotificationManager.IMPORTANCE_HIGH).apply {
-            enableVibration(true)
-            vibrationPattern = longArrayOf(0, 400, 200, 400, 200, 600)
-            lockscreenVisibility = Notification.VISIBILITY_PUBLIC
-        }
-        nm.createNotificationChannels(listOf(live, restDone))
+        nm.createNotificationChannel(live)
+        // Ancien canal de la première version.
+        nm.deleteNotificationChannel("live_chrono")
+        nm.deleteNotificationChannel("rest_done")
     }
 
     fun canPostPromoted(context: Context): Boolean {
@@ -54,7 +47,15 @@ object LiveNotifier {
         return context.getSystemService(NotificationManager::class.java).canPostPromotedNotifications()
     }
 
-    fun update(context: Context, s: WorkoutState) {
+    /** La notification affichée a-t-elle réellement été promue en Live Update par le système ? */
+    fun isPromoted(context: Context): Boolean? {
+        if (Build.VERSION.SDK_INT < 36) return null
+        val n = context.getSystemService(NotificationManager::class.java)
+            .activeNotifications.firstOrNull { it.id == ID_LIVE } ?: return null
+        return n.notification.flags and Notification.FLAG_PROMOTED_ONGOING != 0
+    }
+
+    fun update(context: Context, s: TimerState) {
         val nm = context.getSystemService(NotificationManager::class.java)
         if (!s.isActive) {
             nm.cancel(ID_LIVE)
@@ -64,106 +65,100 @@ object LiveNotifier {
         nm.notify(ID_LIVE, build(context, s))
     }
 
-    fun notifyRestDone(context: Context, s: WorkoutState) {
-        createChannels(context)
-        val text = if (s.hasExercise && !s.finished) "Série ${s.currentSet}/${s.totalSets} · ${s.exercise}" else "C'est reparti !"
-        val n = Notification.Builder(context, CHANNEL_REST_DONE)
-            .setSmallIcon(R.drawable.ic_timer)
-            .setContentTitle("Repos terminé 💪")
-            .setContentText(text)
-            .setCategory(Notification.CATEGORY_ALARM)
-            .setVisibility(Notification.VISIBILITY_PUBLIC)
-            .setAutoCancel(true)
-            .setTimeoutAfter(15_000)
-            .setContentIntent(openAppIntent(context))
-            .build()
-        context.getSystemService(NotificationManager::class.java).notify(ID_REST_DONE, n)
-    }
-
-    private fun build(context: Context, s: WorkoutState): Notification {
+    private fun build(context: Context, s: TimerState): Notification {
         val now = System.currentTimeMillis()
-        val resting = s.isResting(now)
-        val exercise = s.exercise ?: "Séance"
+        val c = s.config
+        val paused = s.status == Status.PAUSED
+        val resting = s.phase == Phase.REST
+        val color = if (resting) REST_COLOR else WORK_COLOR
 
-        val title: String
-        val text: String
-        val chip: String
-        when {
-            resting -> {
-                title = "Repos · $exercise"
-                text = "Prochaine série : ${s.currentSet}/${s.totalSets}"
-                chip = "Repos"
-            }
-            s.finished -> {
-                title = "$exercise terminé ✔"
-                text = "${s.totalSets} séries faites"
-                chip = "Fini"
-            }
-            s.hasExercise -> {
-                title = exercise
-                text = "Série ${s.currentSet}/${s.totalSets} · ${s.reps}/${s.targetReps} reps"
-                chip = "${s.reps} reps"
-            }
-            else -> {
-                title = "Chrono"
-                text = if (s.chronoRunning) "Séance en cours" else "En pause · ${formatDuration(s.chronoElapsed(now))}"
-                chip = formatDuration(s.chronoElapsed(now))
-            }
+        val title = "Série ${s.set}/${c.sets}"
+        val text = when {
+            paused -> "En pause · ${formatRemaining(s.remainingMs(now))}"
+            resting -> "Repos"
+            else -> "Travail"
         }
 
         val b = Notification.Builder(context, CHANNEL_LIVE)
             .setSmallIcon(R.drawable.ic_timer)
             .setContentTitle(title)
             .setContentText(text)
+            .setSubText(if (resting) "Repos" else "Travail")
             .setOngoing(true)
             .setOnlyAlertOnce(true)
             .setCategory(Notification.CATEGORY_STOPWATCH)
             .setVisibility(Notification.VISIBILITY_PUBLIC)
-            .setColor(accent)
+            .setColor(color)
             .setContentIntent(openAppIntent(context))
 
-        // Le temps affiché (chip, écran verrouillé, Now Bar) est un chronomètre
-        // dessiné par le système : pas besoin de rafraîchir la notification chaque seconde.
-        when {
-            resting -> b.setShowWhen(true).setUsesChronometer(true)
-                .setChronometerCountDown(true).setWhen(s.restEndsAt)
-            s.chronoRunning -> b.setShowWhen(true).setUsesChronometer(true)
-                .setWhen(now - s.chronoElapsed(now))
-            else -> b.setShowWhen(false)
+        if (paused) {
+            b.setShowWhen(false)
+        } else {
+            // Compte à rebours dessiné par le système jusqu'à la fin de la phase :
+            // il descend tout seul, même écran verrouillé.
+            b.setShowWhen(true)
+                .setWhen(s.phaseEndsAt)
+                .setUsesChronometer(true)
+                .setChronometerCountDown(true)
         }
 
         if (Build.VERSION.SDK_INT >= 36) {
-            // Sans texte court, le chip de la barre d'état affiche le chronomètre.
-            if (!resting && !s.chronoRunning) b.setShortCriticalText(chip)
+            // Sans texte court, le chip de la barre d'état affiche le compte à rebours.
+            if (paused) b.setShortCriticalText("Pause")
+            b.setStyle(progressStyle(s, now))
         }
 
-        // Actions (visibles dans la notification et la Now Bar).
-        if (resting) {
-            b.addAction(action(context, ActionReceiver.ACTION_ADD_REST, "+30 s"))
-            b.addAction(action(context, ActionReceiver.ACTION_SKIP_REST, "Passer"))
-        } else if (s.hasExercise && !s.finished) {
-            b.addAction(action(context, ActionReceiver.ACTION_ADD_REP, "+1 rep"))
-            b.addAction(action(context, ActionReceiver.ACTION_FINISH_SET, "Série finie"))
-        }
-        b.addAction(action(context, ActionReceiver.ACTION_TOGGLE, if (s.chronoRunning) "Pause" else "Reprendre"))
+        b.addAction(action(context, ActionReceiver.ACTION_TOGGLE, if (paused) "Reprendre" else "Pause"))
+        b.addAction(action(context, ActionReceiver.ACTION_SKIP, if (resting) "Passer le repos" else "Passer"))
+        b.addAction(action(context, ActionReceiver.ACTION_STOP, "Arrêter"))
 
         b.addExtras(Bundle().apply {
-            putBoolean(EXTRA_REQUEST_PROMOTED_ONGOING, true)
-            putAll(samsungExtras(context, title, text, chip))
+            putAll(samsungExtras(context, title, text, color))
         })
+        requestPromotion(b)
         return b.build()
     }
 
-    /** Extras des "Live notifications" Samsung (One UI 7+), meilleure compatibilité possible. */
-    private fun samsungExtras(context: Context, title: String, text: String, chip: String) = Bundle().apply {
+    /** Barre de progression : un segment par phase, vert pour le travail, bleu pour le repos. */
+    private fun progressStyle(s: TimerState, now: Long): Notification.ProgressStyle {
+        val c = s.config
+        val style = Notification.ProgressStyle()
+        for (i in 1..c.sets) {
+            style.addProgressSegment(Notification.ProgressStyle.Segment(c.workSec).setColor(WORK_COLOR))
+            if (i < c.sets && c.restSec > 0) {
+                style.addProgressSegment(Notification.ProgressStyle.Segment(c.restSec).setColor(REST_COLOR))
+            }
+        }
+        return style.setProgress(s.elapsedSec(now))
+    }
+
+    /**
+     * Demande la promotion en Live Update. `setRequestPromotedOngoing` n'existe qu'à partir
+     * d'Android 16 QPR2 (API 36.1) : appel par réflexion, plus l'extra équivalent pour 36.0.
+     */
+    private fun requestPromotion(b: Notification.Builder) {
+        if (Build.VERSION.SDK_INT < 36) return
+        runCatching {
+            Notification.Builder::class.java
+                .getMethod("setRequestPromotedOngoing", Boolean::class.javaPrimitiveType)
+                .invoke(b, true)
+        }
+        val key = runCatching {
+            Notification::class.java.getField("EXTRA_REQUEST_PROMOTED_ONGOING").get(null) as String
+        }.getOrDefault("android.requestPromotedOngoing")
+        b.addExtras(Bundle().apply { putBoolean(key, true) })
+    }
+
+    /** Extras des "Live notifications" Samsung (One UI 7+), au mieux. */
+    private fun samsungExtras(context: Context, title: String, text: String, color: Int) = Bundle().apply {
         putInt("android.ongoingActivityNoti.style", 1)
         putString("android.ongoingActivityNoti.primaryInfo", title)
         putString("android.ongoingActivityNoti.secondaryInfo", text)
         putString("android.ongoingActivityNoti.nowbarPrimaryInfo", title)
         putString("android.ongoingActivityNoti.nowbarSecondaryInfo", text)
-        putString("android.ongoingActivityNoti.chipExpandedText", chip)
+        putString("android.ongoingActivityNoti.chipExpandedText", title)
         putParcelable("android.ongoingActivityNoti.chipIcon", Icon.createWithResource(context, R.drawable.ic_timer))
-        putInt("android.ongoingActivityNoti.chipBgColor", accent)
+        putInt("android.ongoingActivityNoti.chipBgColor", color)
     }
 
     private fun action(context: Context, intentAction: String, label: String): Notification.Action {
