@@ -16,8 +16,8 @@ Compteur de répétitions ultra simple pour la salle, pensé pour les Samsung Ga
 
 ## Installer
 
-1. Onglet **Actions** du dépôt GitHub → dernier build vert → télécharge l'artefact `rep-counter-apk`.
-2. Dézippe et installe l'APK sur le téléphone (autorise « sources inconnues » pour ton navigateur / gestionnaire de fichiers).
+1. Sur le téléphone, ouvre https://github.com/payssho/rep-counter/releases/tag/latest (connecté à GitHub) et télécharge `rep-counter.apk`.
+2. Installe-le (autorise « sources inconnues » pour ton navigateur quand Android le demande).
 3. Au premier lancement, accepte les notifications.
 4. Dans l'app, touche **« Ajouter la tuile Chrono au panneau rapide »**, ou ajoute-la à la main via le crayon ✏️ du panneau.
 5. Sur Android 16, si le bouton **« Autoriser l'affichage live »** apparaît, active l'option.
