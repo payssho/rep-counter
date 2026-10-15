@@ -239,6 +239,7 @@ private fun Header(s: TimerState, accent: Color, onStop: () -> Unit) {
 
     Column(Modifier.fillMaxWidth()) {
         BoxWithConstraints(Modifier.fillMaxWidth().height(56.dp)) {
+            val volumeWidth = maxWidth - 52.dp
             val titleAlpha by animateFloatAsState(if (volumeOpen) 0f else 1f, tween(150, easing = EaseOut), label = "title")
             Column(Modifier.align(Alignment.CenterStart).alpha(titleAlpha)) {
                 Text(
@@ -276,7 +277,7 @@ private fun Header(s: TimerState, accent: Color, onStop: () -> Unit) {
                 Row(Modifier.align(Alignment.CenterEnd), verticalAlignment = Alignment.CenterVertically) {
                     VolumeControl(
                         open = volumeOpen,
-                        openWidth = maxWidth - 52.dp,
+                        openWidth = volumeWidth,
                         accent = accent,
                         onToggle = { volumeOpen = !volumeOpen },
                     )
