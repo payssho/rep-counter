@@ -1,7 +1,18 @@
 package fr.marius.repcounter
 
-import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.scaleOut
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.material3.Icon
+import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
+import androidx.compose.runtime.collectAsState
+import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.res.painterResource
+import kotlin.math.roundToInt
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.LinearEasing
@@ -79,7 +90,6 @@ fun TimerScreen(s: TimerState) {
         view.keepScreenOn = true
         onDispose { view.keepScreenOn = false }
     }
-    BackHandler { TimerEngine.stop(context) }
 
     val done = s.status == Status.DONE
     val accent = if (done) TextPrimary else phaseColor(s.phase)
@@ -98,8 +108,16 @@ fun TimerScreen(s: TimerState) {
         }
     }
 
+    var showVolume by remember { mutableStateOf(false) }
+
+    Box(Modifier.fillMaxSize()) {
     Column(Modifier.fillMaxSize().padding(horizontal = 24.dp, vertical = 16.dp)) {
-        Header(s, accentAnimated)
+        Header(
+            s, accentAnimated,
+            volumeOpen = showVolume,
+            onVolume = { showVolume = !showVolume },
+            onStop = { TimerEngine.stop(context) },
+        )
 
         Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
             Ring(fraction * refill.value, accentAnimated)
@@ -152,7 +170,15 @@ fun TimerScreen(s: TimerState) {
                 onClick = { TimerEngine.stop(context) },
             )
         } else {
-            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                CircleIconButton(
+                    icon = R.drawable.ic_skip_prev,
+                    container = Surface,
+                    content = TextPrimary,
+                    size = 64,
+                    description = "Revenir en arrière",
+                    onClick = { TimerEngine.previous(context) },
+                )
                 PillButton(
                     text = if (s.status == Status.PAUSED) "Reprendre" else "Pause",
                     container = Surface,
@@ -171,18 +197,39 @@ fun TimerScreen(s: TimerState) {
                     },
                 )
             }
-            Spacer(Modifier.height(12.dp))
-            HoldToStop(Modifier.fillMaxWidth().height(52.dp)) { TimerEngine.stop(context) }
+            NowBarDiagnostic(s)
         }
+    }
+
+    // Réglage du volume : sort du bouton haut-parleur (origine en haut à droite).
+    AnimatedVisibility(
+        visible = showVolume,
+        enter = fadeIn(tween(180, easing = EaseOut)) +
+            scaleIn(tween(180, easing = EaseOut), initialScale = 0.95f, transformOrigin = TransformOrigin(1f, 0f)),
+        exit = fadeOut(tween(120)) +
+            scaleOut(tween(120), targetScale = 0.95f, transformOrigin = TransformOrigin(1f, 0f)),
+        modifier = Modifier.align(Alignment.TopEnd).padding(top = 72.dp, start = 24.dp, end = 24.dp),
+    ) {
+        VolumePanel(accent)
+    }
     }
 }
 
 /** En-tête : nom du preset, « Série 2 / 4 » et une pastille par série. */
 @Composable
-private fun Header(s: TimerState, accent: Color) {
+private fun Header(
+    s: TimerState,
+    accent: Color,
+    volumeOpen: Boolean,
+    onVolume: () -> Unit,
+    onStop: () -> Unit,
+) {
     val c = s.config
     val done = s.status == Status.DONE
+    val volume by SoftBeep.volume.collectAsState()
     Column(Modifier.fillMaxWidth()) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f)) {
         Text(
             c.name.ifBlank { "Minuteur" }.uppercase(),
             color = TextSecondary,
@@ -212,6 +259,20 @@ private fun Header(s: TimerState, accent: Color) {
                     modifier = Modifier.padding(bottom = 3.dp),
                 )
             }
+        }
+        }
+        if (!done) {
+            CircleIconButton(
+                icon = if (volume <= 0f) R.drawable.ic_volume_off else R.drawable.ic_volume,
+                container = if (volumeOpen) SurfaceHigh else Surface,
+                content = TextPrimary,
+                size = 44,
+                description = "Volume des bips",
+                onClick = onVolume,
+            )
+            Spacer(Modifier.width(8.dp))
+            StopButton(onStop)
+        }
         }
         Spacer(Modifier.height(10.dp))
         // Une pastille par série : faite = pleine, en cours = couleur de phase, à venir = sombre.
@@ -252,50 +313,109 @@ private fun Ring(fraction: Float, color: Color) {
 }
 
 /**
- * « Maintenir pour arrêter » : une jauge rouge remplit le bouton tant qu'on appuie
- * (900 ms, linéaire : c'est une progression). Relâché trop tôt, elle se vide vite (200 ms).
+ * Arrêter en deux touches : un petit bouton carré rouge ; la première touche l'ouvre vers
+ * la gauche en « Arrêter ? », la seconde confirme. Sans seconde touche, il se referme (3 s).
  */
 @Composable
-private fun HoldToStop(modifier: Modifier, onConfirm: () -> Unit) {
-    val progress = remember { Animatable(0f) }
-    val scope = rememberCoroutineScope()
+private fun StopButton(onConfirm: () -> Unit) {
+    var armed by remember { mutableStateOf(false) }
     val haptic = LocalHapticFeedback.current
-    var pressed by remember { mutableStateOf(false) }
-    val scale by animateFloatAsState(if (pressed) 0.97f else 1f, tween(120, easing = EaseOut), label = "press")
-
-    Box(
-        modifier
-            .scale(scale)
-            .clip(RoundedCornerShape(50))
-            .background(Surface)
-            .drawBehind {
-                drawRect(Danger.copy(alpha = 0.9f), size = Size(size.width * progress.value, size.height))
+    LaunchedEffect(armed) {
+        if (armed) {
+            delay(3000)
+            armed = false
+        }
+    }
+    val bg by animateColorAsState(if (armed) Danger else Danger.copy(alpha = 0.16f), tween(200, easing = EaseOut), label = "stopBg")
+    val fg by animateColorAsState(if (armed) TextPrimary else Danger, tween(200, easing = EaseOut), label = "stopFg")
+    Row(
+        Modifier
+            .height(44.dp)
+            .pressable {
+                if (armed) {
+                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                    armed = false
+                    onConfirm()
+                } else {
+                    armed = true
+                }
             }
-            .pointerInput(Unit) {
-                detectTapGestures(onPress = {
-                    pressed = true
-                    val fill = scope.launch {
-                        val left = ((1f - progress.value) * 900).toInt().coerceAtLeast(1)
-                        progress.animateTo(1f, tween(left, easing = LinearEasing))
-                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                        onConfirm()
-                        progress.snapTo(0f)
-                    }
-                    tryAwaitRelease()
-                    pressed = false
-                    if (fill.isActive) {
-                        fill.cancel()
-                        scope.launch { progress.animateTo(0f, tween(200, easing = EaseOut)) }
-                    }
-                })
-            },
-        contentAlignment = Alignment.Center,
+            .clip(RoundedCornerShape(50))
+            .background(bg)
+            .animateContentSize(tween(200, easing = EaseOut))
+            .padding(horizontal = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
     ) {
+        Icon(painterResource(R.drawable.ic_stop), contentDescription = "Arrêter", tint = fg, modifier = Modifier.size(20.dp))
+        if (armed) {
+            Text(
+                "Arrêter ?",
+                color = fg,
+                fontSize = 15.sp,
+                fontWeight = FontWeight.SemiBold,
+                modifier = Modifier.padding(start = 6.dp, end = 4.dp),
+            )
+        }
+    }
+}
+
+/** Volume des bips 3-2-1 : le curseur suit le doigt, un bip d'essai au relâchement. */
+@Composable
+private fun VolumePanel(accent: Color) {
+    val context = LocalContext.current
+    val volume by SoftBeep.volume.collectAsState()
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(28.dp))
+            .background(SurfaceHigh)
+            .padding(horizontal = 16.dp, vertical = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text("Bips", color = TextSecondary, fontSize = 13.sp, letterSpacing = 1.sp)
+        Slider(
+            value = volume,
+            onValueChange = { SoftBeep.setVolume(context, it) },
+            onValueChangeFinished = { SoftBeep.tick() },
+            colors = SliderDefaults.colors(
+                thumbColor = TextPrimary,
+                activeTrackColor = accent,
+                inactiveTrackColor = Surface,
+            ),
+            modifier = Modifier.weight(1f).padding(horizontal = 12.dp),
+        )
         Text(
-            if (progress.value > 0f) "Continue d'appuyer…" else "Maintenir pour arrêter",
+            if (volume <= 0f) "Muet" else "${(volume * 100).roundToInt()} %",
             color = TextPrimary,
-            fontSize = 15.sp,
-            fontWeight = FontWeight.Medium,
+            fontSize = 14.sp,
+            style = Tabular,
+            modifier = Modifier.width(48.dp),
         )
     }
+}
+
+/**
+ * Diagnostic temporaire de la Now Bar (Android 16) : n'apparaît que si la notification
+ * n'est pas promue en Live Update, pour savoir quel maillon bloque.
+ */
+@Composable
+private fun NowBarDiagnostic(s: TimerState) {
+    if (android.os.Build.VERSION.SDK_INT < 36) return
+    val context = LocalContext.current
+    var diag by remember { mutableStateOf<LiveNotifier.LiveDiag?>(null) }
+    LaunchedEffect(s.status, s.phase, s.set) {
+        delay(1500)
+        diag = LiveNotifier.diagnose(context, s)
+    }
+    val d = diag ?: return
+    if (d.promoted == true) return
+    fun mark(b: Boolean?) = when (b) { true -> "oui"; false -> "non"; null -> "?" }
+    Text(
+        "Now Bar · autorisée ${mark(d.allowed)} · éligible ${mark(d.eligible)} · promue ${mark(d.promoted)}",
+        color = TextSecondary.copy(alpha = 0.7f),
+        fontSize = 11.sp,
+        style = Tabular,
+        modifier = Modifier.fillMaxWidth().padding(top = 10.dp),
+        textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+    )
 }

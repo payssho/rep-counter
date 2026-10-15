@@ -137,6 +137,30 @@ object TimerEngine {
         if (n.status == Status.DONE) n else n.copy(status = Status.RUNNING)
     }
 
+    /**
+     * Revenir en arrière : après 3 s dans la phase, la recommence ; sinon revient à la
+     * phase précédente (pleine durée). Garde l'état en cours ou en pause.
+     */
+    fun previous(context: Context) = update(context) {
+        if (!it.isActive) return@update it
+        val now = System.currentTimeMillis()
+        val c = it.config
+        val elapsedMs = it.phaseDurationMs - it.remainingMs(now)
+        val target = if (elapsedMs > 3000) it else when (it.phase) {
+            Phase.PREP -> it
+            Phase.WORK -> when {
+                it.set == 1 && c.prepSec > 0 -> it.copy(phase = Phase.PREP)
+                it.set == 1 -> it
+                c.restSec > 0 -> it.copy(phase = Phase.REST, set = it.set - 1)
+                else -> it.copy(phase = Phase.WORK, set = it.set - 1)
+            }
+            Phase.REST -> it.copy(phase = Phase.WORK)
+            Phase.TRANSITION -> it.copy(phase = Phase.WORK, set = c.sets)
+        }
+        if (it.status == Status.PAUSED) target.copy(pausedRemainingMs = target.phaseDurationMs)
+        else target.copy(phaseEndsAt = now + target.phaseDurationMs)
+    }
+
     fun stop(context: Context) = update(context) { it.copy(status = Status.IDLE, set = 1, phase = Phase.WORK) }
 
     /**
@@ -253,6 +277,7 @@ object Feedback {
             else -> longArrayOf(0, 200, 120, 200)
         }
         vibrate(context, pattern)
+        SoftBeep.ensureLoaded(context)
         SoftBeep.go()
     }
 

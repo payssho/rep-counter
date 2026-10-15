@@ -61,6 +61,20 @@ object LiveNotifier {
         return context.getSystemService(NotificationManager::class.java).canPostPromotedNotifications()
     }
 
+    /**
+     * Diagnostic Now Bar (Android 16) : autorisé par le système, notification éligible,
+     * notification réellement promue. null = inconnu.
+     */
+    data class LiveDiag(val allowed: Boolean, val eligible: Boolean?, val promoted: Boolean?)
+
+    fun diagnose(context: Context, s: TimerState): LiveDiag? {
+        if (Build.VERSION.SDK_INT < 36) return null
+        val eligible = runCatching {
+            Notification::class.java.getMethod("hasPromotableCharacteristics").invoke(build(context, s)) as Boolean
+        }.getOrNull()
+        return LiveDiag(canPostPromoted(context), eligible, isPromoted(context))
+    }
+
     /** La notification affichée a-t-elle réellement été promue en Live Update par le système ? */
     fun isPromoted(context: Context): Boolean? {
         if (Build.VERSION.SDK_INT < 36) return null
@@ -86,13 +100,20 @@ object LiveNotifier {
         val color = phaseColor(s.phase)
         val phaseLabel = phaseLabel(s.phase)
 
-        val title = when (s.phase) {
+        // Infos en direct : le temps restant est réécrit à chaque seconde par TimerService.
+        val remaining = formatRemaining(s.remainingMs(now))
+        val step = when (s.phase) {
             Phase.PREP -> "Préparation"
             Phase.TRANSITION -> "Exo suivant"
             else -> "Série ${s.set}/${c.sets}"
         }
+        val title = when {
+            paused -> "$step · en pause"
+            s.phase == Phase.WORK || s.phase == Phase.REST -> "$step · $phaseLabel"
+            else -> step
+        }
         val text = buildString {
-            if (paused) append("En pause · ${formatRemaining(s.remainingMs(now))}") else append(phaseLabel)
+            append(if (paused) "⏸ $remaining" else "$remaining restantes")
             if (c.name.isNotBlank()) append(" · ${c.name}")
         }
 
@@ -100,7 +121,6 @@ object LiveNotifier {
             .setSmallIcon(R.drawable.ic_timer)
             .setContentTitle(title)
             .setContentText(text)
-            .setSubText(phaseLabel)
             .setOngoing(true)
             .setOnlyAlertOnce(true)
             .setCategory(Notification.CATEGORY_STOPWATCH)
@@ -125,12 +145,14 @@ object LiveNotifier {
             b.setStyle(progressStyle(s, now))
         }
 
-        b.addAction(action(context, ActionReceiver.ACTION_TOGGLE, if (paused) "Reprendre" else "Pause"))
-        b.addAction(action(context, ActionReceiver.ACTION_SKIP, if (s.phase == Phase.REST) "Passer le repos" else "Passer"))
-        b.addAction(action(context, ActionReceiver.ACTION_STOP, "Arrêter"))
+        // Trois boutons au maximum dans une notification : en pause, « Passer » devient « Arrêter ».
+        b.addAction(action(context, ActionReceiver.ACTION_PREV, "⏮ Retour"))
+        b.addAction(action(context, ActionReceiver.ACTION_TOGGLE, if (paused) "▶ Reprendre" else "⏸ Pause"))
+        if (paused) b.addAction(action(context, ActionReceiver.ACTION_STOP, "■ Arrêter"))
+        else b.addAction(action(context, ActionReceiver.ACTION_SKIP, "Passer ⏭"))
 
         b.addExtras(Bundle().apply {
-            putAll(samsungExtras(context, title, text, color))
+            putAll(samsungExtras(context, step, if (paused) "En pause · $remaining" else phaseLabel, color))
         })
         requestPromotion(b)
         return b.build()

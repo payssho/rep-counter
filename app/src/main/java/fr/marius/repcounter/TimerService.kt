@@ -25,12 +25,14 @@ import kotlinx.coroutines.launch
 class TimerService : Service() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private var loop: Job? = null
+    private var refresher: Job? = null
     private var wakeLock: PowerManager.WakeLock? = null
     @Volatile private var lastStartId = 0
 
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        SoftBeep.ensureLoaded(this)
         val s = TimerEngine.current(this)
         if (s.status != Status.RUNNING) {
             stopSelf()
@@ -46,6 +48,7 @@ class TimerService : Service() {
         }
         acquireWakeLock(s)
         if (loop?.isActive != true) loop = scope.launch { run() }
+        if (refresher?.isActive != true) refresher = scope.launch { refreshNotification() }
         return START_NOT_STICKY
     }
 
@@ -80,6 +83,22 @@ class TimerService : Service() {
         if (!stopSelfResult(lastStartId) && TimerEngine.current(this).status == Status.RUNNING) {
             running = true
             loop = scope.launch { run() }
+            if (refresher?.isActive != true) refresher = scope.launch { refreshNotification() }
+        }
+    }
+
+    /**
+     * Réécrit la notification juste après chaque seconde du compte à rebours : le temps
+     * restant et la barre de progression restent à jour dans le volet et sur l'écran verrouillé.
+     */
+    private suspend fun refreshNotification() {
+        while (scope.isActive) {
+            val s = TimerEngine.current(this)
+            if (s.status != Status.RUNNING) break
+            LiveNotifier.update(applicationContext, s)
+            val now = System.currentTimeMillis()
+            val untilNextSecond = Math.floorMod(s.phaseEndsAt - now, 1000L)
+            delay(untilNextSecond + 30)
         }
     }
 

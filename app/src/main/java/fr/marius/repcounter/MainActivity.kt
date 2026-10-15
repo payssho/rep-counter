@@ -67,6 +67,7 @@ class MainActivity : ComponentActivity() {
         TimerEngine.ensureLoaded(this)
         PresetStore.ensureLoaded(this)
         Stopwatch.ensureLoaded(this)
+        SoftBeep.ensureLoaded(this)
         LiveNotifier.createChannels(this)
         setContent {
             MaterialTheme(colorScheme = darkColorScheme(background = Bg, surface = Surface)) {
