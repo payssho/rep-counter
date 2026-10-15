@@ -2,20 +2,10 @@ package fr.marius.repcounter
 
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.animateContentSize
-import androidx.compose.animation.scaleOut
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
-import androidx.compose.material3.Icon
-import androidx.compose.material3.Slider
-import androidx.compose.material3.SliderDefaults
-import androidx.compose.runtime.collectAsState
-import androidx.compose.ui.graphics.TransformOrigin
-import androidx.compose.ui.res.painterResource
-import kotlin.math.roundToInt
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -27,6 +17,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -34,12 +25,20 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Icon
+import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -48,8 +47,8 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -61,11 +60,14 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlin.math.roundToInt
 
 @Composable
 fun TimerScreen(s: TimerState) {
@@ -92,6 +94,7 @@ fun TimerScreen(s: TimerState) {
     }
 
     val done = s.status == Status.DONE
+    val paused = s.status == Status.PAUSED
     val accent = if (done) TextPrimary else phaseColor(s.phase)
     val accentAnimated by animateColorAsState(accent, tween(300, easing = EaseOut), label = "accent")
     val remaining = s.remainingMs(now)
@@ -108,16 +111,8 @@ fun TimerScreen(s: TimerState) {
         }
     }
 
-    var showVolume by remember { mutableStateOf(false) }
-
-    Box(Modifier.fillMaxSize()) {
     Column(Modifier.fillMaxSize().padding(horizontal = 24.dp, vertical = 16.dp)) {
-        Header(
-            s, accentAnimated,
-            volumeOpen = showVolume,
-            onVolume = { showVolume = !showVolume },
-            onStop = { TimerEngine.stop(context) },
-        )
+        Header(s, accentAnimated, onStop = { TimerEngine.stop(context) })
 
         Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
             Ring(fraction * refill.value, accentAnimated)
@@ -145,7 +140,7 @@ fun TimerScreen(s: TimerState) {
                         style = Tabular,
                     )
                     Text(
-                        if (s.status == Status.PAUSED) "En pause" else " ",
+                        if (paused) "En pause" else " ",
                         color = TextSecondary,
                         fontSize = 16.sp,
                     )
@@ -170,7 +165,13 @@ fun TimerScreen(s: TimerState) {
                 onClick = { TimerEngine.stop(context) },
             )
         } else {
-            Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
+            // Trois commandes en icônes, façon lecteur : retour, pause au centre (couleur de
+            // la phase, la plus grosse), passer.
+            Row(
+                Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceEvenly,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
                 CircleIconButton(
                     icon = R.drawable.ic_skip_prev,
                     container = Surface,
@@ -179,18 +180,13 @@ fun TimerScreen(s: TimerState) {
                     description = "Revenir en arrière",
                     onClick = { TimerEngine.previous(context) },
                 )
-                PillButton(
-                    text = if (s.status == Status.PAUSED) "Reprendre" else "Pause",
+                PlayPauseButton(paused, accentAnimated) { TimerEngine.togglePause(context) }
+                CircleIconButton(
+                    icon = R.drawable.ic_skip_next,
                     container = Surface,
                     content = TextPrimary,
-                    modifier = Modifier.weight(1f).height(64.dp),
-                    onClick = { TimerEngine.togglePause(context) },
-                )
-                PillButton(
-                    text = if (s.phase == Phase.REST) "Passer le repos" else "Passer",
-                    container = accent,
-                    content = Bg,
-                    modifier = Modifier.weight(1f).height(64.dp),
+                    size = 64,
+                    description = if (s.phase == Phase.REST) "Passer le repos" else "Passer",
                     onClick = {
                         haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                         TimerEngine.skip(context)
@@ -200,79 +196,94 @@ fun TimerScreen(s: TimerState) {
             NowBarDiagnostic(s)
         }
     }
+}
 
-    // Réglage du volume : sort du bouton haut-parleur (origine en haut à droite).
-    AnimatedVisibility(
-        visible = showVolume,
-        enter = fadeIn(tween(180, easing = EaseOut)) +
-            scaleIn(tween(180, easing = EaseOut), initialScale = 0.95f, transformOrigin = TransformOrigin(1f, 0f)),
-        exit = fadeOut(tween(120)) +
-            scaleOut(tween(120), targetScale = 0.95f, transformOrigin = TransformOrigin(1f, 0f)),
-        modifier = Modifier.align(Alignment.TopEnd).padding(top = 72.dp, start = 24.dp, end = 24.dp),
+/** Gros bouton central : l'icône pause ↔ lecture se croisent en fondu + léger zoom. */
+@Composable
+private fun PlayPauseButton(paused: Boolean, accent: Color, onClick: () -> Unit) {
+    Box(
+        Modifier
+            .size(88.dp)
+            .pressable(onClick)
+            .clip(CircleShape)
+            .background(accent),
+        contentAlignment = Alignment.Center,
     ) {
-        VolumePanel(accent)
-    }
+        AnimatedContent(
+            targetState = paused,
+            transitionSpec = {
+                (fadeIn(tween(160, easing = EaseOut)) + scaleIn(tween(160, easing = EaseOut), initialScale = 0.8f))
+                    .togetherWith(fadeOut(tween(100)))
+            },
+            label = "playPause",
+        ) { isPaused ->
+            Icon(
+                painterResource(if (isPaused) R.drawable.ic_play else R.drawable.ic_pause),
+                contentDescription = if (isPaused) "Reprendre" else "Pause",
+                tint = Bg,
+                modifier = Modifier.size(40.dp),
+            )
+        }
     }
 }
 
-/** En-tête : nom du preset, « Série 2 / 4 » et une pastille par série. */
+/**
+ * En-tête : nom du preset, « Série 2 / 4 », une pastille par série. À droite, le volume
+ * des bips (le bouton s'étire vers la gauche en curseur) et le bouton arrêter.
+ */
 @Composable
-private fun Header(
-    s: TimerState,
-    accent: Color,
-    volumeOpen: Boolean,
-    onVolume: () -> Unit,
-    onStop: () -> Unit,
-) {
+private fun Header(s: TimerState, accent: Color, onStop: () -> Unit) {
     val c = s.config
     val done = s.status == Status.DONE
-    val volume by SoftBeep.volume.collectAsState()
+    var volumeOpen by remember { mutableStateOf(false) }
+
     Column(Modifier.fillMaxWidth()) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-        Column(Modifier.weight(1f)) {
-        Text(
-            c.name.ifBlank { "Minuteur" }.uppercase(),
-            color = TextSecondary,
-            fontSize = 12.sp,
-            letterSpacing = 1.5.sp,
-        )
-        Row(verticalAlignment = Alignment.Bottom) {
-            Text(
-                when {
-                    done -> "Terminé"
-                    s.phase == Phase.PREP -> "Prêt ?"
-                    s.phase == Phase.TRANSITION -> "Exo suivant"
-                    else -> "Série ${s.set}"
-                },
-                color = TextPrimary,
-                fontSize = 30.sp,
-                fontWeight = FontWeight.Bold,
-                style = Tabular,
-            )
-            if (!done && (s.phase == Phase.WORK || s.phase == Phase.REST)) {
+        BoxWithConstraints(Modifier.fillMaxWidth().height(56.dp)) {
+            val titleAlpha by animateFloatAsState(if (volumeOpen) 0f else 1f, tween(150, easing = EaseOut), label = "title")
+            Column(Modifier.align(Alignment.CenterStart).alpha(titleAlpha)) {
                 Text(
-                    " / ${c.sets}",
+                    c.name.ifBlank { "Minuteur" }.uppercase(),
                     color = TextSecondary,
-                    fontSize = 22.sp,
-                    fontWeight = FontWeight.Medium,
-                    style = Tabular,
-                    modifier = Modifier.padding(bottom = 3.dp),
+                    fontSize = 12.sp,
+                    letterSpacing = 1.5.sp,
                 )
+                Row(verticalAlignment = Alignment.Bottom) {
+                    Text(
+                        when {
+                            done -> "Terminé"
+                            s.phase == Phase.PREP -> "Prêt ?"
+                            s.phase == Phase.TRANSITION -> "Exo suivant"
+                            else -> "Série ${s.set}"
+                        },
+                        color = TextPrimary,
+                        fontSize = 30.sp,
+                        fontWeight = FontWeight.Bold,
+                        style = Tabular,
+                    )
+                    if (!done && (s.phase == Phase.WORK || s.phase == Phase.REST)) {
+                        Text(
+                            " / ${c.sets}",
+                            color = TextSecondary,
+                            fontSize = 22.sp,
+                            fontWeight = FontWeight.Medium,
+                            style = Tabular,
+                            modifier = Modifier.padding(bottom = 3.dp),
+                        )
+                    }
+                }
             }
-        }
-        }
-        if (!done) {
-            CircleIconButton(
-                icon = if (volume <= 0f) R.drawable.ic_volume_off else R.drawable.ic_volume,
-                container = if (volumeOpen) SurfaceHigh else Surface,
-                content = TextPrimary,
-                size = 44,
-                description = "Volume des bips",
-                onClick = onVolume,
-            )
-            Spacer(Modifier.width(8.dp))
-            StopButton(onStop)
-        }
+            if (!done) {
+                Row(Modifier.align(Alignment.CenterEnd), verticalAlignment = Alignment.CenterVertically) {
+                    VolumeControl(
+                        open = volumeOpen,
+                        openWidth = maxWidth - 52.dp,
+                        accent = accent,
+                        onToggle = { volumeOpen = !volumeOpen },
+                    )
+                    Spacer(Modifier.width(8.dp))
+                    HoldToStopButton(onStop)
+                }
+            }
         }
         Spacer(Modifier.height(10.dp))
         // Une pastille par série : faite = pleine, en cours = couleur de phase, à venir = sombre.
@@ -297,6 +308,136 @@ private fun Header(
     }
 }
 
+/**
+ * Volume des bips : le bouton haut-parleur s'étire vers la gauche et devient le curseur,
+ * sans fenêtre qui apparaît par-dessus. Le curseur suit le doigt ; bip d'essai au relâchement.
+ * Se referme tout seul après 4 s sans toucher.
+ */
+@Composable
+private fun VolumeControl(open: Boolean, openWidth: androidx.compose.ui.unit.Dp, accent: Color, onToggle: () -> Unit) {
+    val context = LocalContext.current
+    val volume by SoftBeep.volume.collectAsState()
+    var lastTouch by remember { mutableLongStateOf(0L) }
+    LaunchedEffect(open, lastTouch) {
+        if (open) {
+            delay(4000)
+            onToggle()
+        }
+    }
+    val width by animateDpAsState(if (open) openWidth else 44.dp, tween(220, easing = EaseOut), label = "volW")
+    val bg by animateColorAsState(if (open) SurfaceHigh else Surface, tween(200, easing = EaseOut), label = "volBg")
+
+    Row(
+        Modifier
+            .width(width)
+            .height(44.dp)
+            .clip(RoundedCornerShape(50))
+            .background(bg),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(
+            Modifier.size(44.dp).pressable(onToggle),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                painterResource(if (volume <= 0f) R.drawable.ic_volume_off else R.drawable.ic_volume),
+                contentDescription = "Volume des bips",
+                tint = TextPrimary,
+                modifier = Modifier.size(22.dp),
+            )
+        }
+        AnimatedVisibility(
+            visible = open,
+            enter = fadeIn(tween(150, delayMillis = 90, easing = EaseOut)),
+            exit = fadeOut(tween(80)),
+        ) {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Slider(
+                    value = volume,
+                    onValueChange = {
+                        lastTouch = System.currentTimeMillis()
+                        SoftBeep.setVolume(context, it)
+                    },
+                    onValueChangeFinished = { SoftBeep.tick() },
+                    colors = SliderDefaults.colors(
+                        thumbColor = TextPrimary,
+                        activeTrackColor = accent,
+                        inactiveTrackColor = Surface,
+                    ),
+                    modifier = Modifier.weight(1f),
+                )
+                Text(
+                    if (volume <= 0f) "Muet" else "${(volume * 100).roundToInt()}%",
+                    color = TextPrimary,
+                    fontSize = 13.sp,
+                    style = Tabular,
+                    textAlign = TextAlign.End,
+                    modifier = Modifier.width(48.dp).padding(end = 14.dp),
+                )
+            }
+        }
+    }
+}
+
+/**
+ * Arrêter : petit bouton rond. On le maintient, un disque rouge le remplit (700 ms,
+ * linéaire) et la séance s'arrête ; relâché trop tôt, il se vide vite (200 ms ease-out).
+ * Une simple touche le fait légèrement trembler pour rappeler qu'il faut maintenir.
+ */
+@Composable
+private fun HoldToStopButton(onConfirm: () -> Unit) {
+    val progress = remember { Animatable(0f) }
+    val nudge = remember { Animatable(0f) }
+    val scope = rememberCoroutineScope()
+    val haptic = LocalHapticFeedback.current
+    var pressed by remember { mutableStateOf(false) }
+    val scale by animateFloatAsState(if (pressed) 0.94f else 1f, tween(120, easing = EaseOut), label = "press")
+
+    Box(
+        Modifier
+            .size(44.dp)
+            .scale(scale)
+            .offset(x = (nudge.value * 3).dp)
+            .pointerInput(Unit) {
+                detectTapGestures(onPress = {
+                    pressed = true
+                    val start = System.currentTimeMillis()
+                    val fill = scope.launch {
+                        val left = ((1f - progress.value) * 700).toInt().coerceAtLeast(1)
+                        progress.animateTo(1f, tween(left, easing = LinearEasing))
+                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                        onConfirm()
+                        progress.snapTo(0f)
+                    }
+                    tryAwaitRelease()
+                    pressed = false
+                    if (fill.isActive) {
+                        fill.cancel()
+                        scope.launch { progress.animateTo(0f, tween(200, easing = EaseOut)) }
+                        if (System.currentTimeMillis() - start < 200) {
+                            scope.launch {
+                                for (x in listOf(1f, -1f, 0.5f, 0f)) nudge.animateTo(x, tween(50))
+                            }
+                        }
+                    }
+                })
+            },
+        contentAlignment = Alignment.Center,
+    ) {
+        Canvas(Modifier.fillMaxSize()) {
+            drawCircle(Danger.copy(alpha = 0.16f))
+            // Remplissage depuis le centre : le disque rouge grandit avec l'appui.
+            if (progress.value > 0f) drawCircle(Danger, radius = size.minDimension / 2 * progress.value)
+        }
+        Icon(
+            painterResource(R.drawable.ic_stop),
+            contentDescription = "Maintenir pour arrêter",
+            tint = if (progress.value > 0.5f) TextPrimary else Danger,
+            modifier = Modifier.size(20.dp),
+        )
+    }
+}
+
 /** Anneau : se vide au rythme du temps restant (mouvement constant → linéaire, image par image). */
 @Composable
 private fun Ring(fraction: Float, color: Color) {
@@ -308,88 +449,6 @@ private fun Ring(fraction: Float, color: Color) {
         drawArc(
             color, -90f, 360f * fraction, false, Offset(inset, inset), arcSize,
             style = Stroke(stroke, cap = StrokeCap.Round),
-        )
-    }
-}
-
-/**
- * Arrêter en deux touches : un petit bouton carré rouge ; la première touche l'ouvre vers
- * la gauche en « Arrêter ? », la seconde confirme. Sans seconde touche, il se referme (3 s).
- */
-@Composable
-private fun StopButton(onConfirm: () -> Unit) {
-    var armed by remember { mutableStateOf(false) }
-    val haptic = LocalHapticFeedback.current
-    LaunchedEffect(armed) {
-        if (armed) {
-            delay(3000)
-            armed = false
-        }
-    }
-    val bg by animateColorAsState(if (armed) Danger else Danger.copy(alpha = 0.16f), tween(200, easing = EaseOut), label = "stopBg")
-    val fg by animateColorAsState(if (armed) TextPrimary else Danger, tween(200, easing = EaseOut), label = "stopFg")
-    Row(
-        Modifier
-            .height(44.dp)
-            .pressable {
-                if (armed) {
-                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                    armed = false
-                    onConfirm()
-                } else {
-                    armed = true
-                }
-            }
-            .clip(RoundedCornerShape(50))
-            .background(bg)
-            .animateContentSize(tween(200, easing = EaseOut))
-            .padding(horizontal = 12.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Icon(painterResource(R.drawable.ic_stop), contentDescription = "Arrêter", tint = fg, modifier = Modifier.size(20.dp))
-        if (armed) {
-            Text(
-                "Arrêter ?",
-                color = fg,
-                fontSize = 15.sp,
-                fontWeight = FontWeight.SemiBold,
-                modifier = Modifier.padding(start = 6.dp, end = 4.dp),
-            )
-        }
-    }
-}
-
-/** Volume des bips 3-2-1 : le curseur suit le doigt, un bip d'essai au relâchement. */
-@Composable
-private fun VolumePanel(accent: Color) {
-    val context = LocalContext.current
-    val volume by SoftBeep.volume.collectAsState()
-    Row(
-        Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(28.dp))
-            .background(SurfaceHigh)
-            .padding(horizontal = 16.dp, vertical = 6.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Text("Bips", color = TextSecondary, fontSize = 13.sp, letterSpacing = 1.sp)
-        Slider(
-            value = volume,
-            onValueChange = { SoftBeep.setVolume(context, it) },
-            onValueChangeFinished = { SoftBeep.tick() },
-            colors = SliderDefaults.colors(
-                thumbColor = TextPrimary,
-                activeTrackColor = accent,
-                inactiveTrackColor = Surface,
-            ),
-            modifier = Modifier.weight(1f).padding(horizontal = 12.dp),
-        )
-        Text(
-            if (volume <= 0f) "Muet" else "${(volume * 100).roundToInt()} %",
-            color = TextPrimary,
-            fontSize = 14.sp,
-            style = Tabular,
-            modifier = Modifier.width(48.dp),
         )
     }
 }

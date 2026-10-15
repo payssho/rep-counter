@@ -24,9 +24,6 @@
 
         <!-- Samsung One UI : déclare l'app compatible avec les "Live notifications"
              (Now Bar de l'écran verrouillé). Ignoré par les autres constructeurs. -->
-        <meta-data
-            android:name="com.samsung.android.support.ongoing_activity"
-            android:value="true" />
 
         <activity
             android:name=".MainActivity"

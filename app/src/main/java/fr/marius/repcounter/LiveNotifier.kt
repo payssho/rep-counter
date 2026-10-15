@@ -16,8 +16,10 @@ import android.os.Bundle
  *
  * - Android 16 : demandée en Live Update (chip dans la barre d'état, Now Bar sur One UI 8),
  *   avec une barre de progression segmentée (une couleur par phase).
- * - Samsung One UI 7 : extras "ongoingActivityNoti" des Live notifications (non documentés,
- *   ignorés sans erreur ailleurs).
+ * - Samsung : surtout pas les extras privés "android.ongoingActivityNoti.*" ni la meta-data
+ *   ongoing_activity. Ils envoient la notification dans la voie réservée aux partenaires
+ *   Samsung (carte sans boutons ni chrono, jamais dans la Now Bar). En Live Update
+ *   standard, l'option développeur « Live notifications for all apps » suffit.
  */
 object LiveNotifier {
     const val CHANNEL_LIVE = "live_timer"
@@ -141,7 +143,9 @@ object LiveNotifier {
 
         if (Build.VERSION.SDK_INT >= 36) {
             // Sans texte court, le chip de la barre d'état affiche le compte à rebours.
-            if (paused) b.setShortCriticalText("Pause")
+            // Texte court du chip et de la Now Bar (One UI 8 n'affiche que lui) : le temps
+            // restant, réécrit chaque seconde par TimerService.
+            b.setShortCriticalText(if (paused) "Pause" else remaining)
             b.setStyle(progressStyle(s, now))
         }
 
@@ -151,9 +155,6 @@ object LiveNotifier {
         if (paused) b.addAction(action(context, ActionReceiver.ACTION_STOP, "■ Arrêter"))
         else b.addAction(action(context, ActionReceiver.ACTION_SKIP, "Passer ⏭"))
 
-        b.addExtras(Bundle().apply {
-            putAll(samsungExtras(context, step, if (paused) "En pause · $remaining" else phaseLabel, color))
-        })
         requestPromotion(b)
         return b.build()
     }
@@ -190,18 +191,6 @@ object LiveNotifier {
             Notification::class.java.getField("EXTRA_REQUEST_PROMOTED_ONGOING").get(null) as String
         }.getOrDefault("android.requestPromotedOngoing")
         b.addExtras(Bundle().apply { putBoolean(key, true) })
-    }
-
-    /** Extras des "Live notifications" Samsung (One UI 7+), au mieux. */
-    private fun samsungExtras(context: Context, title: String, text: String, color: Int) = Bundle().apply {
-        putInt("android.ongoingActivityNoti.style", 1)
-        putString("android.ongoingActivityNoti.primaryInfo", title)
-        putString("android.ongoingActivityNoti.secondaryInfo", text)
-        putString("android.ongoingActivityNoti.nowbarPrimaryInfo", title)
-        putString("android.ongoingActivityNoti.nowbarSecondaryInfo", text)
-        putString("android.ongoingActivityNoti.chipExpandedText", title)
-        putParcelable("android.ongoingActivityNoti.chipIcon", Icon.createWithResource(context, R.drawable.ic_timer))
-        putInt("android.ongoingActivityNoti.chipBgColor", color)
     }
 
     private fun action(context: Context, intentAction: String, label: String): Notification.Action {
