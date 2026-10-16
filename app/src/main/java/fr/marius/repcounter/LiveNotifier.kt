@@ -95,85 +95,76 @@ object LiveNotifier {
         nm.notify(ID_LIVE, build(context, s))
     }
 
+    /**
+     * Notification volontairement sobre : le temps restant en titre (le plus gros texte de
+     * la notification et de la Now Bar), une seule ligne courte dessous, la phase dite par
+     * la couleur (vert travail, bleu repos, orange préparation) et des boutons symboles.
+     * Le temps est réécrit chaque seconde par TimerService.
+     */
     fun build(context: Context, s: TimerState): Notification {
         val now = System.currentTimeMillis()
         val c = s.config
         val paused = s.status == Status.PAUSED
         val color = phaseColor(s.phase)
-        val phaseLabel = phaseLabel(s.phase)
-
-        // Infos en direct : le temps restant est réécrit à chaque seconde par TimerService.
         val remaining = formatRemaining(s.remainingMs(now))
+
         val step = when (s.phase) {
             Phase.PREP -> "Préparation"
             Phase.TRANSITION -> "Exo suivant"
             else -> "Série ${s.set}/${c.sets}"
         }
-        val title = when {
-            paused -> "$step · en pause"
-            s.phase == Phase.WORK || s.phase == Phase.REST -> "$step · $phaseLabel"
-            else -> step
-        }
-        val text = buildString {
-            append(if (paused) "⏸ $remaining" else "$remaining restantes")
-            if (c.name.isNotBlank()) append(" · ${c.name}")
-        }
+        val text = if (paused) "En pause · $step" else step
 
         val b = Notification.Builder(context, CHANNEL_LIVE)
             .setSmallIcon(R.drawable.ic_timer)
-            .setContentTitle(title)
+            .setLargeIcon(phaseDot(context, color, paused))
+            .setContentTitle(remaining)
             .setContentText(text)
             .setOngoing(true)
             .setOnlyAlertOnce(true)
+            .setShowWhen(false)
             .setCategory(Notification.CATEGORY_STOPWATCH)
             .setVisibility(Notification.VISIBILITY_PUBLIC)
             .setColor(color)
             .setContentIntent(openAppIntent(context))
 
-        if (paused) {
-            b.setShowWhen(false)
-        } else {
-            // Compte à rebours dessiné par le système jusqu'à la fin de la phase :
-            // il descend tout seul, même écran verrouillé.
-            b.setShowWhen(true)
-                .setWhen(s.phaseEndsAt)
-                .setUsesChronometer(true)
-                .setChronometerCountDown(true)
-        }
-
         if (Build.VERSION.SDK_INT >= 36) {
-            // Sans texte court, le chip de la barre d'état affiche le compte à rebours.
-            // Texte court du chip et de la Now Bar (One UI 8 n'affiche que lui) : le temps
-            // restant, réécrit chaque seconde par TimerService.
-            b.setShortCriticalText(if (paused) "Pause" else remaining)
-            b.setStyle(progressStyle(s, now))
+            // Texte court du chip et de la Now Bar : le temps restant seul.
+            b.setShortCriticalText(remaining)
         }
 
-        // Trois boutons au maximum dans une notification : en pause, « Passer » devient « Arrêter ».
-        b.addAction(action(context, ActionReceiver.ACTION_PREV, "⏮ Retour"))
-        b.addAction(action(context, ActionReceiver.ACTION_TOGGLE, if (paused) "▶ Reprendre" else "⏸ Pause"))
-        if (paused) b.addAction(action(context, ActionReceiver.ACTION_STOP, "■ Arrêter"))
-        else b.addAction(action(context, ActionReceiver.ACTION_SKIP, "Passer ⏭"))
+        // Symboles seuls, en présentation texte (\uFE0E) pour éviter les émojis colorés.
+        // Trois boutons au maximum : en pause, « passer » laisse la place à « arrêter ».
+        b.addAction(action(context, ActionReceiver.ACTION_PREV, "⏮\uFE0E"))
+        b.addAction(action(context, ActionReceiver.ACTION_TOGGLE, if (paused) "▶\uFE0E" else "⏸\uFE0E"))
+        if (paused) b.addAction(action(context, ActionReceiver.ACTION_STOP, "■"))
+        else b.addAction(action(context, ActionReceiver.ACTION_SKIP, "⏭\uFE0E"))
 
         requestPromotion(b)
         return b.build()
     }
 
-    /** Barre de progression : un segment par phase, vert pour le travail, bleu pour le repos. */
-    private fun progressStyle(s: TimerState, now: Long): Notification.ProgressStyle {
-        val c = s.config
-        val style = Notification.ProgressStyle()
-        if (c.prepSec > 0) style.addProgressSegment(Notification.ProgressStyle.Segment(c.prepSec).setColor(PREP_COLOR))
-        for (i in 1..c.sets) {
-            style.addProgressSegment(Notification.ProgressStyle.Segment(c.workSec).setColor(WORK_COLOR))
-            if (i < c.sets && c.restSec > 0) {
-                style.addProgressSegment(Notification.ProgressStyle.Segment(c.restSec).setColor(REST_COLOR))
-            }
+    /** Pastille ronde de la couleur de la phase, avec l'icône du minuteur (ou pause) dedans. */
+    private val dots = HashMap<Pair<Int, Boolean>, Icon>()
+
+    private fun phaseDot(context: Context, color: Int, paused: Boolean): Icon =
+        dots.getOrPut(color to paused) { drawDot(context, color, paused) }
+
+    private fun drawDot(context: Context, color: Int, paused: Boolean): Icon {
+        val size = 192
+        val bmp = android.graphics.Bitmap.createBitmap(size, size, android.graphics.Bitmap.Config.ARGB_8888)
+        val canvas = android.graphics.Canvas(bmp)
+        val paint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+            this.color = if (paused) Color.parseColor("#3A3D42") else color
         }
-        if (c.transitionSec > 0) {
-            style.addProgressSegment(Notification.ProgressStyle.Segment(c.transitionSec).setColor(PREP_COLOR))
+        canvas.drawCircle(size / 2f, size / 2f, size / 2f, paint)
+        context.getDrawable(if (paused) R.drawable.ic_pause else R.drawable.ic_timer)?.let { d ->
+            d.setTint(if (paused) Color.WHITE else Color.parseColor("#0B0C0E"))
+            val inset = size / 4
+            d.setBounds(inset, inset, size - inset, size - inset)
+            d.draw(canvas)
         }
-        return style.setProgress(s.elapsedSec(now))
+        return Icon.createWithBitmap(bmp)
     }
 
     /**

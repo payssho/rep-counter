@@ -14,7 +14,7 @@ class ActionReceiver : BroadcastReceiver() {
             ACTION_STOP -> TimerEngine.stop(context)
             ACTION_PHASE_END -> TimerEngine.onPhaseEnd(context)
             ACTION_ENSURE_SERVICE ->
-                if (TimerEngine.current(context).status == Status.RUNNING) TimerService.startDirect(context)
+                if (TimerEngine.current(context).isActive) TimerService.startDirect(context)
         }
     }
 

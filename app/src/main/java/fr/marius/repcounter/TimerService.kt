@@ -18,7 +18,7 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 
 /**
- * Service au premier plan pendant que le minuteur tourne : il joue les bips 3-2-1 à la
+ * Service au premier plan pendant toute la séance (pause comprise) : il joue les bips 3-2-1 à la
  * seconde près et enchaîne les phases à l'heure exacte, même écran éteint.
  * L'alarme exacte de TimerEngine reste en secours si le système tue le service.
  */
@@ -34,7 +34,7 @@ class TimerService : Service() {
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         SoftBeep.ensureLoaded(this)
         val s = TimerEngine.current(this)
-        if (s.status != Status.RUNNING) {
+        if (!s.isActive) {
             stopSelf()
             return START_NOT_STICKY
         }
@@ -57,7 +57,13 @@ class TimerService : Service() {
         val played = HashSet<Long>()
         while (scope.isActive) {
             val s = TimerEngine.current(this)
-            if (s.status != Status.RUNNING) break
+            if (!s.isActive) break
+            // En pause, le service reste au premier plan (la notification ne doit pas
+            // disparaître) et attend la reprise.
+            if (s.status == Status.PAUSED) {
+                delay(250)
+                continue
+            }
             val now = System.currentTimeMillis()
             val end = s.phaseEndsAt
 
@@ -66,6 +72,11 @@ class TimerService : Service() {
                 .map { end - it * 1000L }
                 .firstOrNull { it > now - 50 && (it * 10 + 1) !in played && it >= end - s.phaseDurationMs + 300 }
             val target = nextTick ?: end
+            // Attente par petits morceaux : une pause ou un « passer » change l'échéance.
+            if (target - now > 300) {
+                delay(250)
+                continue
+            }
             delay((target - now).coerceAtLeast(0))
 
             // L'état a pu changer pendant l'attente (pause, passer).
@@ -80,7 +91,7 @@ class TimerService : Service() {
         }
         // Ne s'arrête pas si un nouveau démarrage est arrivé entre-temps.
         running = false
-        if (!stopSelfResult(lastStartId) && TimerEngine.current(this).status == Status.RUNNING) {
+        if (!stopSelfResult(lastStartId) && TimerEngine.current(this).isActive) {
             running = true
             loop = scope.launch { run() }
             if (refresher?.isActive != true) refresher = scope.launch { refreshNotification() }
@@ -94,7 +105,11 @@ class TimerService : Service() {
     private suspend fun refreshNotification() {
         while (scope.isActive) {
             val s = TimerEngine.current(this)
-            if (s.status != Status.RUNNING) break
+            if (!s.isActive) break
+            if (s.status == Status.PAUSED) {
+                delay(250)
+                continue
+            }
             LiveNotifier.update(applicationContext, s)
             val now = System.currentTimeMillis()
             val untilNextSecond = Math.floorMod(s.phaseEndsAt - now, 1000L)

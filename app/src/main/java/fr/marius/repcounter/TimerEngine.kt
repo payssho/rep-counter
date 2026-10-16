@@ -224,7 +224,7 @@ object TimerEngine {
     /** Propage l'état : notification live, service (bips), tuile, alarme de secours. */
     fun sync(context: Context, s: TimerState = current(context)) {
         LiveNotifier.update(context, s)
-        if (s.status == Status.RUNNING) TimerService.ensureRunning(context) else TimerService.stop(context)
+        if (s.isActive) TimerService.ensureRunning(context) else TimerService.stop(context)
         runCatching {
             TileService.requestListeningState(context, ComponentName(context, ChronoTileService::class.java))
         }

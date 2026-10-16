@@ -49,6 +49,14 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.changedToDown
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -111,8 +119,34 @@ fun TimerScreen(s: TimerState) {
         }
     }
 
-    Column(Modifier.fillMaxSize().padding(horizontal = 24.dp, vertical = 16.dp)) {
-        Header(s, accentAnimated, onStop = { TimerEngine.stop(context) })
+    // Le curseur de volume se referme dès qu'on touche ailleurs. On observe les touches
+    // en passe Initial sans les consommer : le bouton touché (pause, passer…) agit quand même.
+    var volumeOpen by remember { mutableStateOf(false) }
+    var volumeBounds by remember { mutableStateOf(Rect.Zero) }
+    var rootOffset by remember { mutableStateOf(Offset.Zero) }
+
+    Column(
+        Modifier
+            .fillMaxSize()
+            .onGloballyPositioned { rootOffset = it.positionInRoot() }
+            .pointerInput(Unit) {
+                awaitPointerEventScope {
+                    while (true) {
+                        val e = awaitPointerEvent(PointerEventPass.Initial)
+                        val down = e.changes.firstOrNull { it.changedToDown() } ?: continue
+                        if (volumeOpen && !volumeBounds.contains(down.position + rootOffset)) volumeOpen = false
+                    }
+                }
+            }
+            .padding(horizontal = 24.dp, vertical = 16.dp)
+    ) {
+        Header(
+            s, accentAnimated,
+            volumeOpen = volumeOpen,
+            onVolumeToggle = { volumeOpen = !volumeOpen },
+            onVolumeBounds = { volumeBounds = it },
+            onStop = { TimerEngine.stop(context) },
+        )
 
         Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
             Ring(fraction * refill.value, accentAnimated)
@@ -232,10 +266,16 @@ private fun PlayPauseButton(paused: Boolean, accent: Color, onClick: () -> Unit)
  * des bips (le bouton s'étire vers la gauche en curseur) et le bouton arrêter.
  */
 @Composable
-private fun Header(s: TimerState, accent: Color, onStop: () -> Unit) {
+private fun Header(
+    s: TimerState,
+    accent: Color,
+    volumeOpen: Boolean,
+    onVolumeToggle: () -> Unit,
+    onVolumeBounds: (Rect) -> Unit,
+    onStop: () -> Unit,
+) {
     val c = s.config
     val done = s.status == Status.DONE
-    var volumeOpen by remember { mutableStateOf(false) }
 
     Column(Modifier.fillMaxWidth()) {
         BoxWithConstraints(Modifier.fillMaxWidth().height(56.dp)) {
@@ -279,11 +319,17 @@ private fun Header(s: TimerState, accent: Color, onStop: () -> Unit) {
                         open = volumeOpen,
                         openWidth = volumeWidth,
                         accent = accent,
-                        onToggle = { volumeOpen = !volumeOpen },
+                        onToggle = onVolumeToggle,
+                        modifier = Modifier.onGloballyPositioned { onVolumeBounds(it.boundsInRoot()) },
                     )
-                    Spacer(Modifier.width(8.dp))
-                    HoldToStopButton(onStop)
+                    // Place réservée au bouton arrêter, dessiné par-dessus (il s'étire au maintien).
+                    Spacer(Modifier.width(52.dp))
                 }
+                HoldToStopButton(
+                    expandedWidth = maxWidth,
+                    modifier = Modifier.align(Alignment.CenterEnd),
+                    onConfirm = onStop,
+                )
             }
         }
         Spacer(Modifier.height(10.dp))
@@ -315,7 +361,13 @@ private fun Header(s: TimerState, accent: Color, onStop: () -> Unit) {
  * Se referme tout seul après 4 s sans toucher.
  */
 @Composable
-private fun VolumeControl(open: Boolean, openWidth: androidx.compose.ui.unit.Dp, accent: Color, onToggle: () -> Unit) {
+private fun VolumeControl(
+    open: Boolean,
+    openWidth: Dp,
+    accent: Color,
+    onToggle: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
     val context = LocalContext.current
     val volume by SoftBeep.volume.collectAsState()
     var lastTouch by remember { mutableLongStateOf(0L) }
@@ -329,7 +381,7 @@ private fun VolumeControl(open: Boolean, openWidth: androidx.compose.ui.unit.Dp,
     val bg by animateColorAsState(if (open) SurfaceHigh else Surface, tween(200, easing = EaseOut), label = "volBg")
 
     Row(
-        Modifier
+        modifier
             .width(width)
             .height(44.dp)
             .clip(RoundedCornerShape(50))
@@ -381,61 +433,71 @@ private fun VolumeControl(open: Boolean, openWidth: androidx.compose.ui.unit.Dp,
 }
 
 /**
- * Arrêter : petit bouton rond. On le maintient, un disque rouge le remplit (700 ms,
- * linéaire) et la séance s'arrête ; relâché trop tôt, il se vide vite (200 ms ease-out).
- * Une simple touche le fait légèrement trembler pour rappeler qu'il faut maintenir.
+ * Arrêter, recette « hold to confirm » des skills (animate / emil-design-eng) :
+ * - au contact, le bouton s'étire vers la gauche sur toute la largeur de l'en-tête
+ *   (200 ms ease-out, depuis l'endroit où il est) : la jauge sort de sous le doigt ;
+ * - un voile rouge balaie la barre en 1 s, en linéaire (c'est une progression) ;
+ * - relâché trop tôt, tout se rétracte vite (200 ms ease-out) : lent quand on décide,
+ *   rapide quand le système répond. Retour d'appui à 0.97.
  */
 @Composable
-private fun HoldToStopButton(onConfirm: () -> Unit) {
+private fun HoldToStopButton(expandedWidth: Dp, modifier: Modifier = Modifier, onConfirm: () -> Unit) {
     val progress = remember { Animatable(0f) }
-    val nudge = remember { Animatable(0f) }
     val scope = rememberCoroutineScope()
     val haptic = LocalHapticFeedback.current
     var pressed by remember { mutableStateOf(false) }
-    val scale by animateFloatAsState(if (pressed) 0.94f else 1f, tween(120, easing = EaseOut), label = "press")
+    val width by animateDpAsState(if (pressed) expandedWidth else 44.dp, tween(200, easing = EaseOut), label = "stopW")
+    val scale by animateFloatAsState(if (pressed) 0.97f else 1f, tween(120, easing = EaseOut), label = "press")
+    val bg by animateColorAsState(if (pressed) SurfaceHigh else Danger.copy(alpha = 0.16f), tween(150, easing = EaseOut), label = "stopBg")
+    val labelAlpha by animateFloatAsState(if (pressed) 1f else 0f, tween(if (pressed) 180 else 80, easing = EaseOut), label = "label")
 
     Box(
-        Modifier
-            .size(44.dp)
+        modifier
+            .width(width)
+            .height(44.dp)
             .scale(scale)
-            .offset(x = (nudge.value * 3).dp)
+            .clip(RoundedCornerShape(50))
+            .background(bg)
+            .drawBehind {
+                // Équivalent du clip-path inset() : le voile rouge avance de gauche à droite.
+                if (progress.value > 0f) drawRect(Danger, size = Size(size.width * progress.value, size.height))
+            }
             .pointerInput(Unit) {
                 detectTapGestures(onPress = {
                     pressed = true
-                    val start = System.currentTimeMillis()
+                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                     val fill = scope.launch {
-                        val left = ((1f - progress.value) * 700).toInt().coerceAtLeast(1)
-                        progress.animateTo(1f, tween(left, easing = LinearEasing))
+                        progress.snapTo(progress.value)
+                        progress.animateTo(1f, tween(((1f - progress.value) * 1000).toInt().coerceAtLeast(1), easing = LinearEasing))
                         haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                         onConfirm()
-                        progress.snapTo(0f)
                     }
                     tryAwaitRelease()
                     pressed = false
                     if (fill.isActive) {
                         fill.cancel()
                         scope.launch { progress.animateTo(0f, tween(200, easing = EaseOut)) }
-                        if (System.currentTimeMillis() - start < 200) {
-                            scope.launch {
-                                for (x in listOf(1f, -1f, 0.5f, 0f)) nudge.animateTo(x, tween(50))
-                            }
-                        }
                     }
                 })
             },
-        contentAlignment = Alignment.Center,
+        contentAlignment = Alignment.CenterEnd,
     ) {
-        Canvas(Modifier.fillMaxSize()) {
-            drawCircle(Danger.copy(alpha = 0.16f))
-            // Remplissage depuis le centre : le disque rouge grandit avec l'appui.
-            if (progress.value > 0f) drawCircle(Danger, radius = size.minDimension / 2 * progress.value)
-        }
-        Icon(
-            painterResource(R.drawable.ic_stop),
-            contentDescription = "Maintenir pour arrêter",
-            tint = if (progress.value > 0.5f) TextPrimary else Danger,
-            modifier = Modifier.size(20.dp),
+        Text(
+            "Maintiens pour arrêter",
+            color = TextPrimary,
+            fontSize = 15.sp,
+            fontWeight = FontWeight.SemiBold,
+            maxLines = 1,
+            modifier = Modifier.align(Alignment.Center).alpha(labelAlpha),
         )
+        Box(Modifier.size(44.dp), contentAlignment = Alignment.Center) {
+            Icon(
+                painterResource(R.drawable.ic_stop),
+                contentDescription = "Maintenir pour arrêter",
+                tint = if (pressed) TextPrimary else Danger,
+                modifier = Modifier.size(20.dp),
+            )
+        }
     }
 }
 
