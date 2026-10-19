@@ -66,7 +66,7 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         TimerEngine.ensureLoaded(this)
         PresetStore.ensureLoaded(this)
-        Stopwatch.ensureLoaded(this)
+        AppSettings.ensureLoaded(this)
         SoftBeep.ensureLoaded(this)
         LiveNotifier.createChannels(this)
         setContent {
@@ -86,7 +86,7 @@ class MainActivity : ComponentActivity() {
 private enum class Tab(val label: String, val icon: Int) {
     TIMER("Minuteur", R.drawable.ic_tab_timer),
     PRESETS("Presets", R.drawable.ic_tab_list),
-    CHRONO("Chrono", R.drawable.ic_timer),
+    SETTINGS("Réglages", R.drawable.ic_tab_settings),
 }
 
 @Composable
@@ -148,7 +148,7 @@ private fun App() {
                             when (Tab.entries[t]) {
                                 Tab.TIMER -> QuickScreen()
                                 Tab.PRESETS -> PresetsScreen(onEdit = { editing = it })
-                                Tab.CHRONO -> StopwatchScreen()
+                                Tab.SETTINGS -> SettingsScreen()
                             }
                         }
                     }

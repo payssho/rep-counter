@@ -10,6 +10,7 @@ import android.graphics.Color
 import android.graphics.drawable.Icon
 import android.os.Build
 import android.os.Bundle
+import kotlin.math.roundToInt
 
 /**
  * Notification "live" du minuteur : « Série 1/4 » + compte à rebours.
@@ -63,20 +64,6 @@ object LiveNotifier {
         return context.getSystemService(NotificationManager::class.java).canPostPromotedNotifications()
     }
 
-    /**
-     * Diagnostic Now Bar (Android 16) : autorisé par le système, notification éligible,
-     * notification réellement promue. null = inconnu.
-     */
-    data class LiveDiag(val allowed: Boolean, val eligible: Boolean?, val promoted: Boolean?)
-
-    fun diagnose(context: Context, s: TimerState): LiveDiag? {
-        if (Build.VERSION.SDK_INT < 36) return null
-        val eligible = runCatching {
-            Notification::class.java.getMethod("hasPromotableCharacteristics").invoke(build(context, s)) as Boolean
-        }.getOrNull()
-        return LiveDiag(canPostPromoted(context), eligible, isPromoted(context))
-    }
-
     /** La notification affichée a-t-elle réellement été promue en Live Update par le système ? */
     fun isPromoted(context: Context): Boolean? {
         if (Build.VERSION.SDK_INT < 36) return null
@@ -96,30 +83,39 @@ object LiveNotifier {
     }
 
     /**
-     * Notification volontairement sobre : le temps restant en titre (le plus gros texte de
-     * la notification et de la Now Bar), une seule ligne courte dessous, la phase dite par
-     * la couleur (vert travail, bleu repos, orange préparation) et des boutons symboles.
+     * Notification volontairement sobre :
+     * - titre = où on en est (« Série 2/4 »), la Now Bar l'affiche en haut ;
+     * - texte court = temps restant, la Now Bar et la pastille l'affichent en gros ;
+     * - phase dite par la couleur (pastille de la barre d'état, rond à gauche) ;
+     * - petite icône = jauge circulaire qui se vide (dans la pastille de la barre d'état).
      * Le temps est réécrit chaque seconde par TimerService.
      */
     fun build(context: Context, s: TimerState): Notification {
         val now = System.currentTimeMillis()
         val c = s.config
+        val settings = AppSettings.current(context)
         val paused = s.status == Status.PAUSED
         val color = phaseColor(s.phase)
-        val remaining = formatRemaining(s.remainingMs(now))
+        val remainingMs = s.remainingMs(now)
+        val remaining = formatRemaining(remainingMs)
 
         val step = when (s.phase) {
             Phase.PREP -> "Préparation"
             Phase.TRANSITION -> "Exo suivant"
             else -> "Série ${s.set}/${c.sets}"
         }
-        val text = if (paused) "En pause · $step" else step
+
+        val smallIcon = if (settings.liveUpdate && settings.chipGauge) {
+            gauge(remainingMs.toFloat() / s.phaseDurationMs.coerceAtLeast(1))
+        } else {
+            Icon.createWithResource(context, R.drawable.ic_timer)
+        }
 
         val b = Notification.Builder(context, CHANNEL_LIVE)
-            .setSmallIcon(R.drawable.ic_timer)
+            .setSmallIcon(smallIcon)
             .setLargeIcon(phaseDot(context, color, paused))
-            .setContentTitle(remaining)
-            .setContentText(text)
+            .setContentTitle(step)
+            .setContentText(if (paused) "En pause · $remaining" else remaining)
             .setOngoing(true)
             .setOnlyAlertOnce(true)
             .setShowWhen(false)
@@ -128,23 +124,50 @@ object LiveNotifier {
             .setColor(color)
             .setContentIntent(openAppIntent(context))
 
-        if (Build.VERSION.SDK_INT >= 36) {
-            // Texte court du chip et de la Now Bar : le temps restant seul.
-            b.setShortCriticalText(remaining)
+        if (settings.notifButtons) {
+            // Libellés en symboles typographiques (pas d'émoji) : Samsung n'affiche pas les
+            // icônes des boutons, seulement leur texte. ❚❚ plutôt que ⏸, rendu en émoji.
+            b.addAction(action(context, ActionReceiver.ACTION_PREV, "⏮\uFE0E"))
+            b.addAction(action(context, ActionReceiver.ACTION_TOGGLE, if (paused) "▶\uFE0E" else "❚❚"))
+            if (paused) b.addAction(action(context, ActionReceiver.ACTION_STOP, "■"))
+            else b.addAction(action(context, ActionReceiver.ACTION_SKIP, "⏭\uFE0E"))
         }
 
-        // Symboles seuls, en présentation texte (\uFE0E) pour éviter les émojis colorés.
-        // Trois boutons au maximum : en pause, « passer » laisse la place à « arrêter ».
-        b.addAction(action(context, ActionReceiver.ACTION_PREV, "⏮\uFE0E"))
-        b.addAction(action(context, ActionReceiver.ACTION_TOGGLE, if (paused) "▶\uFE0E" else "⏸\uFE0E"))
-        if (paused) b.addAction(action(context, ActionReceiver.ACTION_STOP, "■"))
-        else b.addAction(action(context, ActionReceiver.ACTION_SKIP, "⏭\uFE0E"))
-
-        requestPromotion(b)
+        if (settings.liveUpdate) {
+            if (Build.VERSION.SDK_INT >= 36) b.setShortCriticalText(if (paused) "❚❚ $remaining" else remaining)
+            requestPromotion(b)
+        }
         return b.build()
     }
 
-    /** Pastille ronde de la couleur de la phase, avec l'icône du minuteur (ou pause) dedans. */
+    /**
+     * Jauge de la pastille : un disque qui se vide dans le sens des aiguilles d'une montre,
+     * entouré d'un anneau fin (repère du plein). Icône monochrome : seule l'opacité compte.
+     * 60 crans, mis en cache.
+     */
+    private val gauges = HashMap<Int, Icon>()
+
+    private fun gauge(fraction: Float): Icon {
+        val step = (fraction.coerceIn(0f, 1f) * 60).roundToInt()
+        return gauges.getOrPut(step) {
+            val size = 96
+            val bmp = android.graphics.Bitmap.createBitmap(size, size, android.graphics.Bitmap.Config.ARGB_8888)
+            val canvas = android.graphics.Canvas(bmp)
+            val ring = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+                this.color = Color.WHITE
+                style = android.graphics.Paint.Style.STROKE
+                strokeWidth = 8f
+            }
+            canvas.drawCircle(size / 2f, size / 2f, size / 2f - 6f, ring)
+            val fill = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply { this.color = Color.WHITE }
+            val inset = 18f
+            val sweep = 360f * step / 60f
+            // Le reste du temps : part de midi, sens horaire, se rétrécit vers midi.
+            canvas.drawArc(inset, inset, size - inset, size - inset, -90f + (360f - sweep), sweep, true, fill)
+            Icon.createWithBitmap(bmp)
+        }
+    }
+
     private val dots = HashMap<Pair<Int, Boolean>, Icon>()
 
     private fun phaseDot(context: Context, color: Int, paused: Boolean): Icon =

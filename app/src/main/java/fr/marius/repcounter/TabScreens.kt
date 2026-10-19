@@ -85,7 +85,6 @@ fun QuickScreen() {
             onPlus = { set(config.copy(restSec = stepUp(config.restSec))) },
         )
         Spacer(Modifier.weight(1f))
-        NowBarHint()
         PillButton(
             text = "Démarrer",
             container = Work,
@@ -104,29 +103,8 @@ fun ScreenTitle(title: String, subtitle: String? = null) {
     }
 }
 
-/** Petit rappel quand Android bloque l'affichage live (Now Bar / chip). */
-@Composable
-private fun NowBarHint() {
-    val context = LocalContext.current
-    if (android.os.Build.VERSION.SDK_INT < 36 || LiveNotifier.canPostPromoted(context)) return
-    // Samsung réserve la Now Bar à une liste d'apps : pour les autres, il faut l'option
-    // développeur « Live notifications for all apps ». La page Android standard n'existe pas.
-    val samsung = android.os.Build.MANUFACTURER.equals("samsung", ignoreCase = true)
-    Text(
-        if (samsung) "Now Bar : active « Notifications live pour toutes les applis » dans les options de développement"
-        else "Affichage live désactivé · Activer",
-        color = TextSecondary,
-        fontSize = 14.sp,
-        textAlign = TextAlign.Center,
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(bottom = 12.dp)
-            .pressable { openLiveSettings(context, samsung) },
-    )
-}
-
 /** Ouvre la première page de réglages qui existe sur l'appareil (jamais de plantage). */
-private fun openLiveSettings(context: android.content.Context, samsung: Boolean) {
+fun openLiveSettings(context: android.content.Context, samsung: Boolean) {
     val pkg = context.packageName
     val candidates = buildList {
         if (samsung) add(android.content.Intent(android.provider.Settings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS))
@@ -398,57 +376,6 @@ private fun OptionalStep(
                 },
             )
             Spacer(Modifier.height(12.dp))
-        }
-    }
-}
-
-// ---------------------------------------------------------------- Onglet Chrono
-
-@Composable
-fun StopwatchScreen() {
-    val context = LocalContext.current
-    val s by Stopwatch.state.collectAsState()
-
-    var frame by remember { mutableLongStateOf(0L) }
-    LaunchedEffect(s.running) {
-        while (s.running) {
-            frame++
-            delay(16)
-        }
-    }
-    @Suppress("UNUSED_EXPRESSION") frame
-    val elapsed = s.elapsed(System.currentTimeMillis())
-
-    Column(Modifier.fillMaxSize().padding(horizontal = 24.dp, vertical = 16.dp)) {
-        ScreenTitle("Chrono")
-        Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
-            Text(
-                formatStopwatch(elapsed),
-                color = if (s.running) TextPrimary else TextSecondary.copy(alpha = if (elapsed == 0L) 1f else 0.9f),
-                fontSize = 72.sp,
-                fontWeight = FontWeight.Light,
-                style = Tabular,
-            )
-        }
-        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            PillButton(
-                text = "Réinitialiser",
-                container = Surface,
-                content = if (elapsed > 0) TextPrimary else TextSecondary,
-                modifier = Modifier.weight(1f).height(64.dp),
-                onClick = { Stopwatch.reset(context) },
-            )
-            PillButton(
-                text = when {
-                    s.running -> "Pause"
-                    elapsed > 0 -> "Reprendre"
-                    else -> "Démarrer"
-                },
-                container = if (s.running) SurfaceHigh else Work,
-                content = if (s.running) TextPrimary else Bg,
-                modifier = Modifier.weight(1f).height(64.dp),
-                onClick = { Stopwatch.toggle(context) },
-            )
         }
     }
 }

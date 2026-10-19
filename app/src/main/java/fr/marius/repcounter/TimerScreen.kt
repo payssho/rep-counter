@@ -227,7 +227,6 @@ fun TimerScreen(s: TimerState) {
                     },
                 )
             }
-            NowBarDiagnostic(s)
         }
     }
 }
@@ -514,30 +513,4 @@ private fun Ring(fraction: Float, color: Color) {
             style = Stroke(stroke, cap = StrokeCap.Round),
         )
     }
-}
-
-/**
- * Diagnostic temporaire de la Now Bar (Android 16) : n'apparaît que si la notification
- * n'est pas promue en Live Update, pour savoir quel maillon bloque.
- */
-@Composable
-private fun NowBarDiagnostic(s: TimerState) {
-    if (android.os.Build.VERSION.SDK_INT < 36) return
-    val context = LocalContext.current
-    var diag by remember { mutableStateOf<LiveNotifier.LiveDiag?>(null) }
-    LaunchedEffect(s.status, s.phase, s.set) {
-        delay(1500)
-        diag = LiveNotifier.diagnose(context, s)
-    }
-    val d = diag ?: return
-    if (d.promoted == true) return
-    fun mark(b: Boolean?) = when (b) { true -> "oui"; false -> "non"; null -> "?" }
-    Text(
-        "Now Bar · autorisée ${mark(d.allowed)} · éligible ${mark(d.eligible)} · promue ${mark(d.promoted)}",
-        color = TextSecondary.copy(alpha = 0.7f),
-        fontSize = 11.sp,
-        style = Tabular,
-        modifier = Modifier.fillMaxWidth().padding(top = 10.dp),
-        textAlign = androidx.compose.ui.text.style.TextAlign.Center,
-    )
 }

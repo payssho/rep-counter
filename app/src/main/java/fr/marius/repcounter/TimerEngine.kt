@@ -276,7 +276,7 @@ object Feedback {
             s.phase == Phase.WORK -> longArrayOf(0, 450)
             else -> longArrayOf(0, 200, 120, 200)
         }
-        vibrate(context, pattern)
+        if (AppSettings.current(context).vibrate) vibrate(context, pattern)
         SoftBeep.ensureLoaded(context)
         SoftBeep.go()
     }
