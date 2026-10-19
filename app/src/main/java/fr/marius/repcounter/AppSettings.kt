@@ -14,6 +14,10 @@ data class Settings(
     val notifButtons: Boolean = true,
     /** Vibration à chaque changement de phase. */
     val vibrate: Boolean = true,
+    /** Son des bips 3-2-1 et du changement de phase. */
+    val sound: BeepSound = BeepSound.SOFT,
+    /** Baisser la musique un court instant pendant les bips (sans la couper). */
+    val duckMusic: Boolean = true,
 )
 
 object AppSettings {
@@ -36,6 +40,8 @@ object AppSettings {
             chipGauge = p.getBoolean("chipGauge", true),
             notifButtons = p.getBoolean("notifButtons", true),
             vibrate = p.getBoolean("vibrate", true),
+            sound = BeepSound.entries.getOrElse(p.getInt("sound", 0)) { BeepSound.SOFT },
+            duckMusic = p.getBoolean("duckMusic", true),
         )
         loaded = true
     }
@@ -49,6 +55,8 @@ object AppSettings {
             .putBoolean("chipGauge", s.chipGauge)
             .putBoolean("notifButtons", s.notifButtons)
             .putBoolean("vibrate", s.vibrate)
+            .putInt("sound", s.sound.ordinal)
+            .putBoolean("duckMusic", s.duckMusic)
             .apply()
         // La notification en cours prend le changement tout de suite.
         TimerEngine.sync(context.applicationContext)

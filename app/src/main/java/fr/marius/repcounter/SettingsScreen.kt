@@ -9,6 +9,8 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -92,8 +94,24 @@ fun SettingsScreen() {
             ) { set { s -> s.copy(vibrate = it) } }
             Divider()
             Column(Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) {
+                Text("Son", color = TextPrimary, fontSize = 16.sp, fontWeight = FontWeight.Medium)
+                Text("Touche pour écouter", color = TextSecondary, fontSize = 13.sp)
+                Spacer(Modifier.height(10.dp))
+                SoundPicker(settings.sound) {
+                    set { s -> s.copy(sound = it) }
+                    SoftBeep.go()
+                }
+            }
+            Divider()
+            ToggleRow(
+                title = "Baisser la musique pendant les bips",
+                subtitle = "Elle baisse un instant puis remonte, sans pause",
+                checked = settings.duckMusic,
+            ) { set { s -> s.copy(duckMusic = it) } }
+            Divider()
+            Column(Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text("Bips 3-2-1", color = TextPrimary, fontSize = 16.sp, fontWeight = FontWeight.Medium, modifier = Modifier.weight(1f))
+                    Text("Volume des bips", color = TextPrimary, fontSize = 16.sp, fontWeight = FontWeight.Medium, modifier = Modifier.weight(1f))
                     Text(
                         if (volume <= 0f) "Muet" else "${(volume * 100).roundToInt()} %",
                         color = TextSecondary,
@@ -251,5 +269,51 @@ private fun LinkRow(title: String, subtitle: String, onClick: () -> Unit) {
             tint = TextSecondary,
             modifier = Modifier.size(18.dp),
         )
+    }
+}
+
+/**
+ * Choix du son : contrôle segmenté, l'indicateur glisse d'une case à l'autre
+ * (recette « tab indicator » : ease-in-out 250 ms, ça se déplace à l'écran).
+ */
+@Composable
+private fun SoundPicker(selected: BeepSound, onSelect: (BeepSound) -> Unit) {
+    val haptic = LocalHapticFeedback.current
+    BoxWithConstraints(
+        Modifier
+            .fillMaxWidth()
+            .height(44.dp)
+            .clip(RoundedCornerShape(50))
+            .background(SurfaceHigh)
+            .padding(4.dp)
+    ) {
+        val itemWidth = maxWidth / BeepSound.entries.size
+        val x by animateDpAsState(itemWidth * selected.ordinal, tween(250, easing = EaseInOut), label = "sound")
+        Box(
+            Modifier
+                .offset(x = x)
+                .width(itemWidth)
+                .fillMaxHeight()
+                .clip(RoundedCornerShape(50))
+                .background(Work)
+        )
+        Row(Modifier.fillMaxSize()) {
+            BeepSound.entries.forEach { sound ->
+                val active = sound == selected
+                val color by animateColorAsState(if (active) Bg else TextPrimary, tween(200, easing = EaseOut), label = "soundText")
+                Box(
+                    Modifier
+                        .weight(1f)
+                        .fillMaxHeight()
+                        .pressable {
+                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            onSelect(sound)
+                        },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(sound.label, color = color, fontSize = 14.sp, fontWeight = if (active) FontWeight.SemiBold else FontWeight.Medium)
+                }
+            }
+        }
     }
 }

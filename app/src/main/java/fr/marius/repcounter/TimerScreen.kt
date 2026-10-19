@@ -58,6 +58,8 @@ import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.draw.scale
+import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
@@ -324,11 +326,7 @@ private fun Header(
                     // Place réservée au bouton arrêter, dessiné par-dessus (il s'étire au maintien).
                     Spacer(Modifier.width(52.dp))
                 }
-                HoldToStopButton(
-                    expandedWidth = maxWidth,
-                    modifier = Modifier.align(Alignment.CenterEnd),
-                    onConfirm = onStop,
-                )
+                StopControl(Modifier.align(Alignment.CenterEnd), onConfirm = onStop)
             }
         }
         Spacer(Modifier.height(10.dp))
@@ -432,41 +430,71 @@ private fun VolumeControl(
 }
 
 /**
- * Arrêter, recette « hold to confirm » des skills (animate / emil-design-eng) :
- * - au contact, le bouton s'étire vers la gauche sur toute la largeur de l'en-tête
- *   (200 ms ease-out, depuis l'endroit où il est) : la jauge sort de sous le doigt ;
- * - un voile rouge balaie la barre en 1 s, en linéaire (c'est une progression) ;
- * - relâché trop tôt, tout se rétracte vite (200 ms ease-out) : lent quand on décide,
- *   rapide quand le système répond. Retour d'appui à 0.97.
+ * Arrêter (recettes « hold to confirm » et « tooltip » des skills animate / emil-design-eng) :
+ * - simple touche : une petite bulle « Maintiens pour arrêter » sort du bouton
+ *   (origine à droite, 0.95 → 1 + fondu, 150 ms ease-out) et repart seule après 1,4 s ;
+ * - maintien : le bouton grossit à mesure qu'il se remplit de rouge, sans texte. Il dépasse
+ *   du doigt, on voit la progression. 1 s, linéaire (c'est une progression) ;
+ * - relâché trop tôt : retour en 200 ms ease-out. Lent quand on décide, rapide quand
+ *   le système répond.
  */
 @Composable
-private fun HoldToStopButton(expandedWidth: Dp, modifier: Modifier = Modifier, onConfirm: () -> Unit) {
+private fun StopControl(modifier: Modifier = Modifier, onConfirm: () -> Unit) {
+    var hint by remember { mutableStateOf(0) }
+    LaunchedEffect(hint) {
+        if (hint > 0) {
+            delay(1400)
+            hint = 0
+        }
+    }
+    Row(modifier, verticalAlignment = Alignment.CenterVertically) {
+        AnimatedVisibility(
+            visible = hint > 0,
+            enter = fadeIn(tween(150, easing = EaseOut)) +
+                scaleIn(tween(150, easing = EaseOut), initialScale = 0.95f, transformOrigin = TransformOrigin(1f, 0.5f)),
+            exit = fadeOut(tween(150, easing = EaseOut)),
+        ) {
+            Text(
+                "Maintiens pour arrêter",
+                color = TextPrimary,
+                fontSize = 13.sp,
+                fontWeight = FontWeight.Medium,
+                modifier = Modifier
+                    .padding(end = 8.dp)
+                    .clip(RoundedCornerShape(50))
+                    .background(SurfaceHigh)
+                    .padding(horizontal = 12.dp, vertical = 6.dp),
+            )
+        }
+        HoldToStopButton(onTap = { hint++ }, onConfirm = onConfirm)
+    }
+}
+
+@Composable
+private fun HoldToStopButton(onTap: () -> Unit, onConfirm: () -> Unit) {
     val progress = remember { Animatable(0f) }
     val scope = rememberCoroutineScope()
     val haptic = LocalHapticFeedback.current
     var pressed by remember { mutableStateOf(false) }
-    val width by animateDpAsState(if (pressed) expandedWidth else 44.dp, tween(200, easing = EaseOut), label = "stopW")
-    val scale by animateFloatAsState(if (pressed) 0.97f else 1f, tween(120, easing = EaseOut), label = "press")
-    val bg by animateColorAsState(if (pressed) SurfaceHigh else Danger.copy(alpha = 0.16f), tween(150, easing = EaseOut), label = "stopBg")
-    val labelAlpha by animateFloatAsState(if (pressed) 1f else 0f, tween(if (pressed) 180 else 80, easing = EaseOut), label = "label")
+    val press by animateFloatAsState(if (pressed) 0.97f else 1f, tween(120, easing = EaseOut), label = "press")
+    // Grossit avec la progression : ×1.6 au moment où ça s'arrête.
+    val scale = press * (1f + 0.6f * progress.value)
 
     Box(
-        modifier
-            .width(width)
-            .height(44.dp)
-            .scale(scale)
-            .clip(RoundedCornerShape(50))
-            .background(bg)
-            .drawBehind {
-                // Équivalent du clip-path inset() : le voile rouge avance de gauche à droite.
-                if (progress.value > 0f) drawRect(Danger, size = Size(size.width * progress.value, size.height))
+        Modifier
+            .size(44.dp)
+            .graphicsLayer {
+                scaleX = scale
+                scaleY = scale
             }
             .pointerInput(Unit) {
                 detectTapGestures(onPress = {
                     pressed = true
-                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                    val start = System.currentTimeMillis()
                     val fill = scope.launch {
-                        progress.snapTo(progress.value)
+                        // Petit délai : une simple touche ne fait pas bouger le bouton.
+                        delay(120)
+                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                         progress.animateTo(1f, tween(((1f - progress.value) * 1000).toInt().coerceAtLeast(1), easing = LinearEasing))
                         haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                         onConfirm()
@@ -476,27 +504,21 @@ private fun HoldToStopButton(expandedWidth: Dp, modifier: Modifier = Modifier, o
                     if (fill.isActive) {
                         fill.cancel()
                         scope.launch { progress.animateTo(0f, tween(200, easing = EaseOut)) }
+                        if (System.currentTimeMillis() - start < 250) onTap()
                     }
                 })
             },
-        contentAlignment = Alignment.CenterEnd,
+        contentAlignment = Alignment.Center,
     ) {
-        Text(
-            "Maintiens pour arrêter",
-            color = TextPrimary,
-            fontSize = 15.sp,
-            fontWeight = FontWeight.SemiBold,
-            maxLines = 1,
-            modifier = Modifier.align(Alignment.Center).alpha(labelAlpha),
-        )
-        Box(Modifier.size(44.dp), contentAlignment = Alignment.Center) {
-            Icon(
-                painterResource(R.drawable.ic_stop),
-                contentDescription = "Maintenir pour arrêter",
-                tint = if (pressed) TextPrimary else Danger,
-                modifier = Modifier.size(20.dp),
-            )
+        Canvas(Modifier.fillMaxSize()) {
+            drawCircle(Danger.copy(alpha = 0.16f + 0.84f * progress.value))
         }
+        Icon(
+            painterResource(R.drawable.ic_stop),
+            contentDescription = "Maintenir pour arrêter",
+            tint = if (progress.value > 0.4f) TextPrimary else Danger,
+            modifier = Modifier.size(20.dp),
+        )
     }
 }
 
