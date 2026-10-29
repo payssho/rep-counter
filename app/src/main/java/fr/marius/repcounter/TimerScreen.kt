@@ -159,6 +159,9 @@ fun TimerScreen(s: TimerState) {
             }
 
     val landscape = isLandscape()
+    // Progression du maintien sur « arrêter » : le doigt cache le bouton, donc elle se lit
+    // ailleurs (titre de l'en-tête, voile rouge sur tout l'écran).
+    val stopProgress = remember { Animatable(0f) }
     val header: @Composable () -> Unit = {
         Header(
             s, accentAnimated,
@@ -175,9 +178,6 @@ fun TimerScreen(s: TimerState) {
     // Pendant une séance : l'exo a sa propre carte, hors de l'anneau (dessin, nom, muscles).
     // L'anneau ne garde que la phase et le temps, lisibles d'un coup d'œil.
     var weightOpen by remember { mutableStateOf(false) }
-    // Progression du maintien sur « arrêter » : le doigt cache le bouton, donc elle se lit
-    // ailleurs (titre de l'en-tête, voile rouge sur tout l'écran).
-    val stopProgress = remember { Animatable(0f) }
     val exerciseCard: @Composable () -> Unit = {
         if (runExercise != null) {
             Spacer(Modifier.height(12.dp))
