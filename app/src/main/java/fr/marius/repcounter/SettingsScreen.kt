@@ -138,6 +138,36 @@ fun SettingsScreen() {
         }
 
         Spacer(Modifier.height(24.dp))
+        SectionLabel("Séances")
+        Group {
+            Row(
+                Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Column(Modifier.weight(1f)) {
+                    Text("Unité des poids", color = TextPrimary, fontSize = 16.sp, fontWeight = FontWeight.Medium)
+                    Text("Les poids déjà notés sont convertis", color = TextSecondary, fontSize = 13.sp)
+                }
+                WeightUnit.entries.forEach { u ->
+                    val active = settings.weightUnit == u
+                    val bg by animateColorAsState(if (active) Work else SurfaceHigh, tween(150, easing = EaseOut), label = "unit")
+                    Text(
+                        u.label,
+                        color = if (active) Bg else TextPrimary,
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        modifier = Modifier
+                            .padding(start = 6.dp)
+                            .pressable { set { s -> s.copy(weightUnit = u) } }
+                            .clip(RoundedCornerShape(50))
+                            .background(bg)
+                            .padding(horizontal = 14.dp, vertical = 9.dp),
+                    )
+                }
+            }
+        }
+
+        Spacer(Modifier.height(24.dp))
         SectionLabel("Système")
         Group {
             LinkRow(

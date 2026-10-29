@@ -18,6 +18,8 @@ data class Settings(
     val sound: BeepSound = BeepSound.SOFT,
     /** Baisser la musique un court instant pendant les bips (sans la couper). */
     val duckMusic: Boolean = true,
+    /** Unité des poids affichés (ils sont gardés en kg). */
+    val weightUnit: WeightUnit = WeightUnit.KG,
 )
 
 object AppSettings {
@@ -42,6 +44,7 @@ object AppSettings {
             vibrate = p.getBoolean("vibrate", true),
             sound = BeepSound.entries.getOrElse(p.getInt("sound", 0)) { BeepSound.SOFT },
             duckMusic = p.getBoolean("duckMusic", true),
+            weightUnit = WeightUnit.entries.getOrElse(p.getInt("weightUnit", 0)) { WeightUnit.KG },
         )
         loaded = true
     }
@@ -57,6 +60,7 @@ object AppSettings {
             .putBoolean("vibrate", s.vibrate)
             .putInt("sound", s.sound.ordinal)
             .putBoolean("duckMusic", s.duckMusic)
+            .putInt("weightUnit", s.weightUnit.ordinal)
             .apply()
         // La notification en cours prend le changement tout de suite.
         TimerEngine.sync(context.applicationContext)

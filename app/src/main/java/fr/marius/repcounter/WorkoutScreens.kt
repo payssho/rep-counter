@@ -118,14 +118,14 @@ fun muscleIcon(m: Muscle?): Int = when (m) {
 
 /** Liste des séances, ou la séance en cours quand il y en a une. */
 @Composable
-fun WorkoutsScreen(onEdit: (Workout) -> Unit) {
+fun WorkoutsScreen(onEdit: (Workout) -> Unit, onHistory: () -> Unit) {
     val run by WorkoutRunStore.run.collectAsState()
     AnimatedContent(
         targetState = run != null,
         transitionSpec = { fadeIn(tween(180, easing = EaseOut)).togetherWith(fadeOut(tween(100))) },
         label = "workouts",
     ) { active ->
-        if (active) RunScreen() else WorkoutList(onEdit)
+        if (active) RunScreen() else WorkoutList(onEdit, onHistory)
     }
 }
 
@@ -134,7 +134,7 @@ fun WorkoutsScreen(onEdit: (Workout) -> Unit) {
  * (lignes de texte et de temps), on ne les confond plus.
  */
 @Composable
-private fun WorkoutList(onEdit: (Workout) -> Unit) {
+private fun WorkoutList(onEdit: (Workout) -> Unit, onHistory: () -> Unit) {
     val context = LocalContext.current
     val workouts by WorkoutStore.workouts.collectAsState()
 
@@ -148,6 +148,15 @@ private fun WorkoutList(onEdit: (Workout) -> Unit) {
         item(span = { GridItemSpan(maxLineSpan) }) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Box(Modifier.weight(1f)) { ScreenTitle("Séances") }
+                // Historique : icône seule, discrète, à côté du +.
+                CircleIconButton(
+                    icon = R.drawable.ic_history,
+                    container = Surface,
+                    content = TextPrimary,
+                    description = "Historique des séances",
+                    onClick = onHistory,
+                )
+                Spacer(Modifier.width(8.dp))
                 CircleIconButton(
                     icon = R.drawable.ic_add,
                     container = Surface,
@@ -308,6 +317,7 @@ fun WorkoutEditor(initial: Workout, isNew: Boolean, onClose: () -> Unit) {
                 modifier = m,
                 footer = preset?.config?.name?.ifBlank { "Sans nom" },
                 onClick = { chronoFor = i },
+                weight = { WeightChip(item.exerciseId) { chronoFor = i } },
             )
         }
     }
@@ -453,6 +463,8 @@ private fun ChronoChooser(
         )
     }
     Spacer(Modifier.height(16.dp))
+    WeightEditor(item.exerciseId)
+    Spacer(Modifier.height(20.dp))
     Label("Chrono")
     ChronoOption("Par défaut des séances", PresetStore.sessionDefault().summary(), item.presetId == null) { onPick(null) }
     presets.filter { it.id != PresetStore.defaultId.value }.forEach { p ->
@@ -667,6 +679,10 @@ private fun RunScreen() {
     val context = LocalContext.current
     val run = WorkoutRunStore.run.collectAsState().value ?: return
     var altFor by remember { mutableStateOf<WorkoutItem?>(null) }
+    // Exo dont on règle le poids (feuille du bas), figé pendant la fermeture.
+    var weightFor by remember { mutableStateOf<String?>(null) }
+    val lastWeight = remember { mutableStateOf<String?>(null) }
+    weightFor?.let { lastWeight.value = it }
     val lastAlt = remember { mutableStateOf<WorkoutItem?>(null) }
     altFor?.let { lastAlt.value = it }
     var confirmEnd by remember { mutableStateOf(false) }
@@ -751,6 +767,7 @@ private fun RunScreen() {
                     modifier = m,
                     onClick = { WorkoutRunStore.startExercise(context, item) },
                     corner = { SwapButton { altFor = item } },
+                    weight = { WeightChip(item.exerciseId) { weightFor = item.exerciseId } },
                 )
             }
         }
@@ -808,6 +825,21 @@ private fun RunScreen() {
             }
         }
 
+        Sheet(visible = weightFor != null, onClose = { weightFor = null }) {
+            lastWeight.value?.let { id ->
+                Text(
+                    WorkoutStore.exercise(id)?.name ?: "Exo",
+                    color = TextPrimary,
+                    fontSize = 20.sp,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Spacer(Modifier.height(16.dp))
+                WeightEditor(id)
+            }
+        }
+
         // Machine prise : les remplaçants en tuiles, on touche celui qu'on fait à la place.
         Sheet(visible = altFor != null, onClose = { altFor = null }) {
             lastAlt.value?.let { item ->
@@ -833,6 +865,7 @@ private fun RunScreen() {
                             art = exerciseArt[alt.id],
                             body = bodyFor(alt.id),
                             modifier = m,
+                            weight = { WeightChip(alt.id, null) },
                             onClick = {
                                 altFor = null
                                 WorkoutRunStore.startExercise(context, item, alt.id)
@@ -863,6 +896,7 @@ private fun ExerciseTile(
     footer: String? = null,
     onClick: (() -> Unit)?,
     corner: (@Composable () -> Unit)? = null,
+    weight: (@Composable () -> Unit)? = null,
 ) {
     val shape = RoundedCornerShape(20.dp)
     val bg by animateColorAsState(if (selected) SurfaceHigh else Surface, tween(150, easing = EaseOut), label = "tileBg")
@@ -916,6 +950,10 @@ private fun ExerciseTile(
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.padding(start = 2.dp, end = 4.dp),
             )
+        }
+        if (weight != null) {
+            Spacer(Modifier.height(6.dp))
+            weight()
         }
     }
 }
@@ -989,7 +1027,7 @@ private fun <T> TileGrid(
  * Entrée EaseDrawer 300 ms, sortie plus rapide (220 ms).
  */
 @Composable
-private fun Sheet(visible: Boolean, onClose: () -> Unit, content: @Composable ColumnScope.() -> Unit) {
+fun Sheet(visible: Boolean, onClose: () -> Unit, content: @Composable ColumnScope.() -> Unit) {
     val maxHeight = (LocalConfiguration.current.screenHeightDp * 0.72f).dp
     val density = LocalDensity.current
     val scope = rememberCoroutineScope()

@@ -11,6 +11,9 @@ Quatre onglets en bas de l'écran (sur le côté en paysage) :
   Fitness Park, exos perso possibles, 5 séances prêtes). Chaque exo peut utiliser un preset de chrono.
   Pendant la séance, on choisit librement l'exo suivant à la fin de chaque chrono, et « Machine prise ? »
   propose des remplaçants.
+  Chaque exo a son **poids** (kg ou lbs, modifiable à tout moment, même pendant le chrono). En fin de séance, un
+  **récap** (durée, exos, séries, muscles travaillés sur un schéma du corps) part dans l'**historique** daté
+  (icône à côté du + dans Séances).
 - **Presets** : chronos nommés (préparation et temps avant l'exo suivant facultatifs), bouton ▶ pour lancer.
 - **Réglages** : affichage live, jauge de la pastille, boutons de notification, vibration, son des bips,
   baisse de la musique, volume.

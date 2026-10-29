@@ -172,10 +172,11 @@ fun TimerScreen(s: TimerState) {
     }
     // Pendant une séance : l'exo a sa propre carte, hors de l'anneau (dessin, nom, muscles).
     // L'anneau ne garde que la phase et le temps, lisibles d'un coup d'œil.
+    var weightOpen by remember { mutableStateOf(false) }
     val exerciseCard: @Composable () -> Unit = {
         if (runExercise != null) {
             Spacer(Modifier.height(12.dp))
-            ExerciseStrip(runExercise, compact = landscape)
+            ExerciseStrip(runExercise, compact = landscape) { weightOpen = true }
         }
     }
     val dialView: @Composable (Modifier) -> Unit = { m ->
@@ -297,25 +298,36 @@ fun TimerScreen(s: TimerState) {
         }
     }
 
-    if (landscape) {
-        // Paysage : le cadran occupe la moitié gauche, toute la hauteur ; en-tête et
-        // commandes à droite, les boutons en bas sous le pouce.
-        Row(touchWatcher.padding(horizontal = 24.dp, vertical = 12.dp)) {
-            dialView(Modifier.weight(1f).fillMaxHeight())
-            Spacer(Modifier.width(24.dp))
-            Column(Modifier.weight(1f).fillMaxHeight()) {
+    Box(Modifier.fillMaxSize()) {
+        if (landscape) {
+            // Paysage : le cadran occupe la moitié gauche, toute la hauteur ; en-tête et
+            // commandes à droite, les boutons en bas sous le pouce.
+            Row(touchWatcher.padding(horizontal = 24.dp, vertical = 12.dp)) {
+                dialView(Modifier.weight(1f).fillMaxHeight())
+                Spacer(Modifier.width(24.dp))
+                Column(Modifier.weight(1f).fillMaxHeight()) {
+                    header()
+                    exerciseCard()
+                    Spacer(Modifier.weight(1f))
+                    controls()
+                }
+            }
+        } else {
+            Column(touchWatcher.padding(horizontal = 24.dp, vertical = 16.dp)) {
                 header()
                 exerciseCard()
-                Spacer(Modifier.weight(1f))
+                dialView(Modifier.weight(1f).fillMaxWidth())
                 controls()
             }
         }
-    } else {
-        Column(touchWatcher.padding(horizontal = 24.dp, vertical = 16.dp)) {
-            header()
-            exerciseCard()
-            dialView(Modifier.weight(1f).fillMaxWidth())
-            controls()
+
+        // Poids de l'exo, réglable sans quitter le chrono.
+        Sheet(visible = weightOpen && runExercise != null, onClose = { weightOpen = false }) {
+            runExercise?.let { e ->
+                Text(e.name, color = TextPrimary, fontSize = 20.sp, fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                Spacer(Modifier.height(16.dp))
+                WeightEditor(e.id)
+            }
         }
     }
 }
@@ -644,7 +656,7 @@ private fun Ring(fraction: Float, color: Color, landscape: Boolean) {
  * muscles travaillés. Une seule ligne, rien ne se superpose au cadran.
  */
 @Composable
-private fun ExerciseStrip(e: Exercise, compact: Boolean) {
+private fun ExerciseStrip(e: Exercise, compact: Boolean, onWeight: () -> Unit) {
     val art = exerciseArt[e.id]
     val h = if (compact) 56.dp else 72.dp
     Row(
@@ -669,7 +681,9 @@ private fun ExerciseStrip(e: Exercise, compact: Boolean) {
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
             )
-            Text(e.muscle.label, color = TextSecondary, fontSize = 13.sp)
+            Spacer(Modifier.height(4.dp))
+            // Le poids se règle d'ici, en plein chrono.
+            WeightChip(e.id, onWeight)
         }
         Spacer(Modifier.width(8.dp))
         androidx.compose.foundation.Image(

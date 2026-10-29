@@ -68,6 +68,8 @@ class MainActivity : ComponentActivity() {
         PresetStore.ensureLoaded(this)
         AppSettings.ensureLoaded(this)
         WorkoutStore.ensureLoaded(this)
+        WeightStore.ensureLoaded(this)
+        HistoryStore.ensureLoaded(this)
         WorkoutRunStore.ensureLoaded(this)
         SoftBeep.ensureLoaded(this)
         LiveNotifier.createChannels(this)
@@ -104,6 +106,8 @@ private fun App() {
     val run by WorkoutRunStore.run.collectAsState()
     var editingWorkout by remember { mutableStateOf<Workout?>(null) }
     var editingWorkoutIsNew by remember { mutableStateOf(false) }
+    var showHistory by rememberSaveable { mutableStateOf(false) }
+    val recap by HistoryStore.pendingRecap.collectAsState()
 
     val notifPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
         TimerEngine.sync(context.applicationContext)
@@ -169,10 +173,13 @@ private fun App() {
                     ) { t ->
                         when (Tab.entries[t]) {
                             Tab.TIMER -> QuickScreen()
-                            Tab.WORKOUTS -> WorkoutsScreen(onEdit = { w ->
-                                editingWorkoutIsNew = workouts.none { it.id == w.id }
-                                editingWorkout = w
-                            })
+                            Tab.WORKOUTS -> WorkoutsScreen(
+                                onEdit = { w ->
+                                    editingWorkoutIsNew = workouts.none { it.id == w.id }
+                                    editingWorkout = w
+                                },
+                                onHistory = { showHistory = true },
+                            )
                             Tab.PRESETS -> PresetsScreen(onEdit = { p ->
                                 editingIsNew = presets.none { it.id == p.id }
                                 editing = p
@@ -217,6 +224,30 @@ private fun App() {
                         onClose = { editing = null },
                     )
                 }
+            }
+        }
+
+        // Historique des séances : feuille plein écran, même trajet que les éditeurs.
+        AnimatedVisibility(
+            visible = showHistory && !timerVisible,
+            enter = slideInVertically(tween(300, easing = EaseDrawer)) { it },
+            exit = slideOutVertically(tween(220, easing = EaseDrawer)) { it },
+        ) {
+            BackHandler(enabled = showHistory) { showHistory = false }
+            HistoryScreen(onClose = { showHistory = false })
+        }
+
+        // Récap de fin de séance : monte dès que la séance est terminée.
+        val shownRecap = remember { mutableStateOf<HistoryEntry?>(null) }
+        recap?.let { shownRecap.value = it }
+        AnimatedVisibility(
+            visible = recap != null && !timerVisible,
+            enter = slideInVertically(tween(300, easing = EaseDrawer)) { it },
+            exit = slideOutVertically(tween(220, easing = EaseDrawer)) { it },
+        ) {
+            shownRecap.value?.let { entry ->
+                BackHandler(enabled = recap != null) { HistoryStore.dismissRecap(context) }
+                RecapView(entry, justFinished = true, onClose = { HistoryStore.dismissRecap(context) })
             }
         }
 

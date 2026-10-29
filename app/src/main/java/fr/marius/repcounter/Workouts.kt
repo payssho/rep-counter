@@ -280,6 +280,7 @@ data class WorkoutRun(
     val remaining: List<WorkoutItem>,
     val done: List<WorkoutItem> = emptyList(),
     val current: WorkoutItem? = null,
+    val startedAt: Long = System.currentTimeMillis(),
 ) {
     val total get() = remaining.size + done.size + (if (current != null) 1 else 0)
 }
@@ -307,7 +308,7 @@ object WorkoutRunStore {
         if (_run.value != null && _run.value?.current == null &&
             System.currentTimeMillis() - updatedAt > STALE_MS
         ) {
-            set(context, null)
+            end(context, endedAt = updatedAt)
         }
     }
 
@@ -357,7 +358,11 @@ object WorkoutRunStore {
         }
     }
 
-    fun end(context: Context) = set(context, null)
+    /** Fin de séance : elle part dans l'historique (si au moins un exo a été fait) avec son récap. */
+    fun end(context: Context, endedAt: Long = System.currentTimeMillis()) {
+        current(context)?.let { HistoryStore.record(context, it, endedAt) }
+        set(context, null)
+    }
 
     private fun set(context: Context, run: WorkoutRun?, sync: Boolean = true) {
         _run.value = run
@@ -379,6 +384,7 @@ object WorkoutRunStore {
         .put("remaining", items(r.remaining))
         .put("done", items(r.done))
         .put("current", r.current?.let { JSONObject().put("ex", it.exerciseId).put("preset", it.presetId ?: "") })
+        .put("startedAt", r.startedAt)
 
     private fun parseItems(a: JSONArray) = (0 until a.length()).map {
         val o = a.getJSONObject(it)
@@ -393,6 +399,7 @@ object WorkoutRunStore {
             remaining = parseItems(o.getJSONArray("remaining")),
             done = parseItems(o.getJSONArray("done")),
             current = o.optJSONObject("current")?.let { WorkoutItem(it.getString("ex"), it.optString("preset").ifBlank { null }) },
+            startedAt = o.optLong("startedAt", System.currentTimeMillis()),
         )
     }
 }
