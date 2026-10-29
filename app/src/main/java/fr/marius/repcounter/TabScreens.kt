@@ -158,7 +158,7 @@ fun PresetsScreen(onEdit: (Preset) -> Unit) {
 
     // Une colonne en portrait, deux (ou plus) côte à côte en paysage.
     LazyVerticalGrid(
-        columns = GridCells.Adaptive(minSize = 320.dp),
+        columns = GridCells.Adaptive(minSize = 280.dp),
         contentPadding = PaddingValues(24.dp, 16.dp, 24.dp, 24.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
         horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -200,6 +200,8 @@ fun PresetsScreen(onEdit: (Preset) -> Unit) {
                         color = TextPrimary,
                         fontSize = 19.sp,
                         fontWeight = FontWeight.SemiBold,
+                        maxLines = 1,
+                        overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
                     )
                     Spacer(Modifier.height(2.dp))
                     Text(preset.config.summary(), color = TextSecondary, fontSize = 14.sp, style = Tabular)
@@ -302,7 +304,7 @@ fun PresetEditor(initial: Preset, isNew: Boolean, onClose: () -> Unit) {
         OptionalStep(
             enabled = c.transitionSec > 0,
             addLabel = "Temps avant l'exo suivant",
-            label = "Avant l'exo suivant",
+            label = "Exo suivant",
             sec = c.transitionSec,
             min = 5,
             onChange = { c = c.copy(transitionSec = it) },
@@ -381,12 +383,13 @@ private fun OptionalStep(
         exit = fadeOut(tween(120)) + shrinkVertically(tween(200, easing = EaseOut)),
     ) {
         Row(
+            // Zone touchable de 48 dp de haut (la marge fait partie du bouton).
             Modifier
-                .padding(vertical = 10.dp)
                 .pressable { onChange(defaultSec) }
+                .padding(vertical = 4.dp)
                 .clip(RoundedCornerShape(50))
                 .background(Surface)
-                .padding(start = 6.dp, end = 14.dp, top = 6.dp, bottom = 6.dp),
+                .padding(start = 8.dp, end = 14.dp, top = 6.dp, bottom = 6.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Box(
@@ -413,21 +416,25 @@ private fun OptionalStep(
                 onMinus = { onChange(stepDown(sec, min = min)) },
                 onPlus = { onChange(stepUp(sec)) },
                 trailing = {
-                    Spacer(Modifier.width(6.dp))
+                    Spacer(Modifier.width(2.dp))
+                    // Rond de 22 dp dessiné, zone touchable de 36 dp autour (sans grandir le réglage).
                     Box(
                         Modifier
-                            .size(22.dp)
-                            .pressable { onChange(0) }
-                            .clip(CircleShape)
-                            .background(SurfaceHigh),
+                            .size(36.dp)
+                            .pressable { onChange(0) },
                         contentAlignment = Alignment.Center,
                     ) {
-                        Icon(
-                            painterResource(R.drawable.ic_close),
-                            contentDescription = "Retirer",
-                            tint = TextSecondary,
-                            modifier = Modifier.size(14.dp),
-                        )
+                        Box(
+                            Modifier.size(22.dp).clip(CircleShape).background(SurfaceHigh),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Icon(
+                                painterResource(R.drawable.ic_close),
+                                contentDescription = "Retirer",
+                                tint = TextSecondary,
+                                modifier = Modifier.size(14.dp),
+                            )
+                        }
                     }
                 },
             )

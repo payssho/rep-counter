@@ -74,6 +74,8 @@ import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.runtime.withFrameMillis
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.delay
@@ -88,12 +90,12 @@ fun TimerScreen(s: TimerState) {
     // Horloge d'affichage : ne sert qu'à redessiner à chaque frame. Le temps restant est
     // toujours recalculé avec l'heure réelle, sinon à la reprise après une pause l'anneau
     // affichait une frame avec l'ancienne heure (le saut vers le haut).
+    // withFrameMillis suit l'horloge d'affichage : rien ne tourne quand l'écran est éteint
+    // ou l'app en arrière-plan.
     var frame by remember { mutableLongStateOf(0L) }
-    LaunchedEffect(s.status) {
-        while (s.status == Status.RUNNING) {
-            frame++
-            delay(16)
-        }
+    val running = s.status == Status.RUNNING
+    LaunchedEffect(running) {
+        while (running) withFrameMillis { frame = it }
     }
     @Suppress("UNUSED_EXPRESSION") frame
     val now = System.currentTimeMillis()
@@ -115,8 +117,16 @@ fun TimerScreen(s: TimerState) {
     // sauter de vide à plein (état qui change → ease-out, pas de rebond).
     val phaseKey = Triple(s.phase, s.set, done)
     val refill = remember { Animatable(1f) }
+    // Bug corrigé : si deux changements de phase arrivaient pendant que l'animation
+    // attendait (écran éteint, poche), elle était annulée à 0 et ne repartait plus :
+    // l'anneau restait invisible (souvent remarqué au repos). On repart toujours de 0.
     LaunchedEffect(phaseKey) {
-        if (refill.value == 1f && s.status != Status.IDLE) {
+        // Phase commencée depuis un moment (on rallume l'écran au milieu du repos) :
+        // pas d'animation, l'anneau est directement à sa place.
+        val elapsed = s.phaseDurationMs - s.remainingMs(System.currentTimeMillis())
+        if (s.status == Status.RUNNING && elapsed > 600) {
+            refill.snapTo(1f)
+        } else {
             refill.snapTo(0f)
             refill.animateTo(1f, tween(450, easing = EaseOut))
         }
@@ -155,15 +165,17 @@ fun TimerScreen(s: TimerState) {
     val dialView: @Composable (Modifier) -> Unit = { m ->
         Box(m, contentAlignment = Alignment.Center) {
             Ring(fraction * refill.value, accentAnimated, landscape)
-            AnimatedContent(
-                targetState = phaseKey,
-                transitionSpec = {
-                    (fadeIn(tween(250, easing = EaseOut)) + scaleIn(tween(250, easing = EaseOut), initialScale = 0.92f))
-                        .togetherWith(fadeOut(tween(120)))
-                },
-                label = "phase",
-            ) { (phase, _, isDone) ->
-                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            // Seul le libellé de phase change en fondu ; le temps reste un seul texte
+            // (avant, l'ancien et le nouveau chiffre se superposaient 120 ms).
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                AnimatedContent(
+                    targetState = phaseKey,
+                    transitionSpec = {
+                        (fadeIn(tween(250, easing = EaseOut)) + scaleIn(tween(250, easing = EaseOut), initialScale = 0.92f))
+                            .togetherWith(fadeOut(tween(120)))
+                    },
+                    label = "phase",
+                ) { (phase, _, isDone) ->
                     Text(
                         if (isDone) "BRAVO" else LiveNotifier.phaseLabel(phase).uppercase(),
                         color = if (isDone) TextPrimary else phaseColor(phase),
@@ -171,19 +183,29 @@ fun TimerScreen(s: TimerState) {
                         fontWeight = FontWeight.Bold,
                         letterSpacing = 3.sp,
                     )
-                    Text(
-                        if (isDone) formatSec(s.config.totalSec.toLong()) else formatRemaining(remaining),
-                        color = TextPrimary,
-                        fontSize = if (landscape) 76.sp else 88.sp,
-                        fontWeight = FontWeight.Light,
-                        style = Tabular,
-                    )
-                    Text(
-                        if (paused) "En pause" else " ",
-                        color = TextSecondary,
-                        fontSize = 16.sp,
-                    )
                 }
+                val big = if (done) "${s.config.sets} × ${formatSec(s.config.workSec.toLong())}" else formatRemaining(remaining)
+                // Taille adaptée à la longueur : « 1:05:00 » ou « 12 × 0:45 » tiennent dans l'anneau.
+                val base = if (landscape) 76 else 88
+                val fontSize = when {
+                    big.length <= 5 -> base
+                    big.length <= 7 -> base * 3 / 4
+                    else -> base * 3 / 5
+                }
+                Text(
+                    big,
+                    color = TextPrimary,
+                    fontSize = fontSize.sp,
+                    fontWeight = FontWeight.Light,
+                    style = Tabular,
+                    maxLines = 1,
+                    softWrap = false,
+                )
+                Text(
+                    if (paused) "En pause" else " ",
+                    color = TextSecondary,
+                    fontSize = 16.sp,
+                )
             }
         }
 
@@ -307,12 +329,20 @@ private fun Header(
         BoxWithConstraints(Modifier.fillMaxWidth().height(56.dp)) {
             val volumeWidth = maxWidth - 52.dp
             val titleAlpha by animateFloatAsState(if (volumeOpen) 0f else 1f, tween(150, easing = EaseOut), label = "title")
-            Column(Modifier.align(Alignment.CenterStart).alpha(titleAlpha)) {
+            Column(
+                Modifier
+                    .align(Alignment.CenterStart)
+                    // Le titre ne passe jamais sous les boutons volume / arrêter.
+                    .padding(end = if (done) 0.dp else 108.dp)
+                    .alpha(titleAlpha)
+            ) {
                 Text(
                     c.name.ifBlank { "Minuteur" }.uppercase(),
                     color = TextSecondary,
                     fontSize = 12.sp,
                     letterSpacing = 1.5.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
                 )
                 Row(verticalAlignment = Alignment.Bottom) {
                     Text(
@@ -356,7 +386,8 @@ private fun Header(
         }
         Spacer(Modifier.height(10.dp))
         // Une pastille par série : faite = pleine, en cours = couleur de phase, à venir = sombre.
-        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        // Beaucoup de séries : écart réduit pour que les pastilles restent des traits.
+        Row(horizontalArrangement = Arrangement.spacedBy(if (c.sets > 12) 2.dp else 6.dp)) {
             for (i in 1..c.sets) {
                 val finished = done || i < s.set || (i == s.set && s.phase in listOf(Phase.REST, Phase.TRANSITION))
                 val current = !done && i == s.set && s.phase == Phase.WORK

@@ -96,6 +96,7 @@ private fun App() {
     val presets by PresetStore.presets.collectAsState()
     var tab by rememberSaveable { mutableIntStateOf(0) }
     var editing by remember { mutableStateOf<Preset?>(null) }
+    var editingIsNew by remember { mutableStateOf(false) }
 
     val notifPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
         TimerEngine.sync(context.applicationContext)
@@ -125,6 +126,11 @@ private fun App() {
         label = "bg",
     )
 
+    // Dernier état « en séance » : l'écran du minuteur qui s'efface après Arrêter / Terminer
+    // garde son contenu au lieu de flasher « Série 1 · Travail 0:30 ».
+    val lastActive = remember { mutableStateOf(state) }
+    if (state.status != Status.IDLE) lastActive.value = state
+
     Box(Modifier.fillMaxSize().background(tint).safeDrawingPadding()) {
         AnimatedContent(
             targetState = timerVisible,
@@ -135,7 +141,7 @@ private fun App() {
             label = "screen",
         ) { running ->
             if (running) {
-                TimerScreen(state)
+                TimerScreen(lastActive.value)
             } else {
                 val content: @Composable () -> Unit = {
                     // Changement d'onglet : fondu court, le contenu ne glisse pas.
@@ -146,7 +152,10 @@ private fun App() {
                     ) { t ->
                         when (Tab.entries[t]) {
                             Tab.TIMER -> QuickScreen()
-                            Tab.PRESETS -> PresetsScreen(onEdit = { editing = it })
+                            Tab.PRESETS -> PresetsScreen(onEdit = { p ->
+                                editingIsNew = presets.none { it.id == p.id }
+                                editing = p
+                            })
                             Tab.SETTINGS -> SettingsScreen()
                         }
                     }
@@ -169,6 +178,8 @@ private fun App() {
 
         // Éditeur de preset : feuille qui monte du bas et redescend par le même chemin.
         // On garde le dernier preset affiché pendant l'animation de sortie.
+        // Preset affiché et « nouveau ? » figés à l'ouverture : pendant l'animation de
+        // fermeture après Enregistrer, « Supprimer ce preset » n'apparaît plus.
         val shown = remember { mutableStateOf<Preset?>(null) }
         editing?.let { shown.value = it }
         AnimatedVisibility(
@@ -181,7 +192,7 @@ private fun App() {
                 Box(Modifier.fillMaxSize().background(Bg)) {
                     PresetEditor(
                         initial = preset,
-                        isNew = presets.none { it.id == preset.id },
+                        isNew = editingIsNew,
                         onClose = { editing = null },
                     )
                 }
@@ -233,6 +244,7 @@ private fun BottomBar(selected: Int, onSelect: (Int) -> Unit) {
                         "  " + t.label,
                         color = color,
                         fontSize = 14.sp,
+                        maxLines = 1,
                         fontWeight = if (active) FontWeight.SemiBold else FontWeight.Medium,
                     )
                 }

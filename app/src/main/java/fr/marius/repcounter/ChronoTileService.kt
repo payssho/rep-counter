@@ -69,11 +69,8 @@ class ChronoTileService : TileService() {
                     else -> "Série ${s.set}/${c.sets}"
                 }
                 val time = formatRemaining(s.remainingMs())
-                subtitle = when {
-                    s.status == Status.PAUSED -> "⏸ $time"
-                    s.phase == Phase.REST -> "Repos $time"
-                    else -> time
-                }
+                // Même texte que la notification : symbole ❚❚ (pas l'émoji ⏸ coloré sur Samsung).
+                subtitle = if (s.status == Status.PAUSED) "❚❚ $time" else time
             }
             Status.DONE -> {
                 label = "Terminé"
@@ -87,7 +84,7 @@ class ChronoTileService : TileService() {
         }
 
         tile.icon = Icon.createWithResource(this, R.drawable.ic_timer)
-        tile.state = if (s.status == Status.RUNNING) Tile.STATE_ACTIVE else Tile.STATE_INACTIVE
+        tile.state = if (s.isActive) Tile.STATE_ACTIVE else Tile.STATE_INACTIVE
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             tile.label = label
             tile.subtitle = subtitle

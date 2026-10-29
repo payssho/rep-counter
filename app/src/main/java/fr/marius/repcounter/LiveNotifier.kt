@@ -13,14 +13,8 @@ import android.os.Bundle
 import kotlin.math.roundToInt
 
 /**
- * Notification "live" du minuteur : « Série 1/4 » + compte à rebours.
- *
- * - Android 16 : demandée en Live Update (chip dans la barre d'état, Now Bar sur One UI 8),
- *   avec une barre de progression segmentée (une couleur par phase).
- * - Samsung : surtout pas les extras privés "android.ongoingActivityNoti.*" ni la meta-data
- *   ongoing_activity. Ils envoient la notification dans la voie réservée aux partenaires
- *   Samsung (carte sans boutons ni chrono, jamais dans la Now Bar). En Live Update
- *   standard, l'option développeur « Live notifications for all apps » suffit.
+ * Notification « live » du minuteur, en Live Update Android 16 (pastille de la barre
+ * d'état et Now Bar sur One UI). Voir build() pour le contenu.
  */
 object LiveNotifier {
     const val CHANNEL_LIVE = "live_timer"

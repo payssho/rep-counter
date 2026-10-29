@@ -35,6 +35,7 @@ import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.delay
@@ -177,7 +178,15 @@ fun Stepper(
         StepButton("−", if (compact) 48 else 56, onMinus)
         Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(label.uppercase(), color = TextSecondary, fontSize = if (compact) 11.sp else 12.sp, letterSpacing = 1.5.sp)
+                Text(
+                    label.uppercase(),
+                    color = TextSecondary,
+                    fontSize = if (compact) 11.sp else 12.sp,
+                    letterSpacing = 1.5.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f, fill = false),
+                )
                 trailing?.invoke()
             }
             Text(value, color = accent, fontSize = if (compact) 28.sp else 38.sp, fontWeight = FontWeight.SemiBold, style = Tabular)
