@@ -19,8 +19,12 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.GridItemSpan
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.ui.unit.Dp
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -59,16 +63,14 @@ fun QuickScreen() {
     val config by TimerEngine.quick.collectAsState()
     fun set(c: TimerConfig) = TimerEngine.setQuick(context, c)
 
-    Column(Modifier.fillMaxSize().padding(horizontal = 24.dp, vertical = 16.dp)) {
-        ScreenTitle("Minuteur", "Total ${formatSec(config.totalSec.toLong())}")
-        Spacer(Modifier.weight(1f))
+    val steppers: @Composable (gap: Dp) -> Unit = { gap ->
         Stepper(
             label = "Séries",
             value = "${config.sets}",
             onMinus = { set(config.copy(sets = (config.sets - 1).coerceAtLeast(1))) },
             onPlus = { set(config.copy(sets = (config.sets + 1).coerceAtMost(30))) },
         )
-        Spacer(Modifier.height(12.dp))
+        Spacer(Modifier.height(gap))
         Stepper(
             label = "Travail",
             value = formatSec(config.workSec.toLong()),
@@ -76,7 +78,7 @@ fun QuickScreen() {
             onMinus = { set(config.copy(workSec = stepDown(config.workSec, min = 5))) },
             onPlus = { set(config.copy(workSec = stepUp(config.workSec))) },
         )
-        Spacer(Modifier.height(12.dp))
+        Spacer(Modifier.height(gap))
         Stepper(
             label = "Repos",
             value = formatSec(config.restSec.toLong()),
@@ -84,14 +86,39 @@ fun QuickScreen() {
             onMinus = { set(config.copy(restSec = stepDown(config.restSec, min = 0))) },
             onPlus = { set(config.copy(restSec = stepUp(config.restSec))) },
         )
-        Spacer(Modifier.weight(1f))
+    }
+    val start: @Composable (Modifier) -> Unit = { m ->
         PillButton(
             text = "Démarrer",
             container = Work,
             content = Bg,
-            modifier = Modifier.fillMaxWidth().height(64.dp),
+            modifier = m.height(64.dp),
             onClick = { TimerEngine.start(context, config) },
         )
+    }
+
+    if (isLandscape()) {
+        // Paysage : titre et Démarrer à gauche (sous le pouce), réglages à droite.
+        Row(Modifier.fillMaxSize().padding(horizontal = 24.dp, vertical = 12.dp)) {
+            Column(Modifier.weight(0.42f).fillMaxHeight()) {
+                ScreenTitle("Minuteur", "Total ${formatSec(config.totalSec.toLong())}")
+                Spacer(Modifier.weight(1f))
+                start(Modifier.fillMaxWidth())
+            }
+            Spacer(Modifier.width(24.dp))
+            Column(
+                Modifier.weight(0.58f).fillMaxHeight(),
+                verticalArrangement = Arrangement.Center,
+            ) { steppers(8.dp) }
+        }
+    } else {
+        Column(Modifier.fillMaxSize().padding(horizontal = 24.dp, vertical = 16.dp)) {
+            ScreenTitle("Minuteur", "Total ${formatSec(config.totalSec.toLong())}")
+            Spacer(Modifier.weight(1f))
+            steppers(12.dp)
+            Spacer(Modifier.weight(1f))
+            start(Modifier.fillMaxWidth())
+        }
     }
 }
 
@@ -129,12 +156,15 @@ fun PresetsScreen(onEdit: (Preset) -> Unit) {
     val context = LocalContext.current
     val presets by PresetStore.presets.collectAsState()
 
-    LazyColumn(
+    // Une colonne en portrait, deux (ou plus) côte à côte en paysage.
+    LazyVerticalGrid(
+        columns = GridCells.Adaptive(minSize = 320.dp),
         contentPadding = PaddingValues(24.dp, 16.dp, 24.dp, 24.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
         modifier = Modifier.fillMaxSize(),
     ) {
-        item {
+        item(span = { GridItemSpan(maxLineSpan) }) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Box(Modifier.weight(1f)) { ScreenTitle("Presets") }
                 CircleIconButton(
@@ -146,7 +176,7 @@ fun PresetsScreen(onEdit: (Preset) -> Unit) {
             }
         }
         if (presets.isEmpty()) {
-            item {
+            item(span = { GridItemSpan(maxLineSpan) }) {
                 Text(
                     "Aucun preset. Touche + pour en créer un.",
                     color = TextSecondary,
@@ -192,13 +222,7 @@ fun PresetEditor(initial: Preset, isNew: Boolean, onClose: () -> Unit) {
     val context = LocalContext.current
     var c by remember(initial.id) { mutableStateOf(initial.config) }
 
-    Column(
-        Modifier
-            .fillMaxSize()
-            .background(Bg)
-            .verticalScroll(rememberScrollState())
-            .padding(horizontal = 24.dp, vertical = 16.dp),
-    ) {
+    val head: @Composable () -> Unit = {
         Row(verticalAlignment = Alignment.CenterVertically) {
             CircleIconButton(R.drawable.ic_close, Surface, TextPrimary, description = "Fermer", onClick = onClose)
             Spacer(Modifier.weight(1f))
@@ -217,7 +241,8 @@ fun PresetEditor(initial: Preset, isNew: Boolean, onClose: () -> Unit) {
                     .padding(horizontal = 20.dp, vertical = 12.dp),
             )
         }
-
+    }
+    val nameBlock: @Composable () -> Unit = {
         Spacer(Modifier.height(20.dp))
         BasicTextField(
             value = c.name,
@@ -237,8 +262,8 @@ fun PresetEditor(initial: Preset, isNew: Boolean, onClose: () -> Unit) {
             modifier = Modifier.fillMaxWidth(),
         )
         Text("Total ${formatSec(c.totalSec.toLong())}", color = TextSecondary, fontSize = 16.sp, style = Tabular)
-
-        Spacer(Modifier.height(20.dp))
+    }
+    val steps: @Composable () -> Unit = {
         Stepper(
             label = "Séries",
             value = "${c.sets}",
@@ -283,7 +308,8 @@ fun PresetEditor(initial: Preset, isNew: Boolean, onClose: () -> Unit) {
             onChange = { c = c.copy(transitionSec = it) },
             defaultSec = 60,
         )
-
+    }
+    val deleteBlock: @Composable () -> Unit = {
         if (!isNew) {
             Spacer(Modifier.height(32.dp))
             Text(
@@ -301,7 +327,37 @@ fun PresetEditor(initial: Preset, isNew: Boolean, onClose: () -> Unit) {
                     .padding(12.dp),
             )
         }
-        Spacer(Modifier.height(24.dp))
+    }
+
+    if (isLandscape()) {
+        // Paysage : nom et actions à gauche, réglages à droite (chaque colonne défile seule).
+        Row(Modifier.fillMaxSize().background(Bg).padding(horizontal = 24.dp, vertical = 12.dp)) {
+            Column(Modifier.weight(0.42f).fillMaxHeight().verticalScroll(rememberScrollState())) {
+                head()
+                nameBlock()
+                deleteBlock()
+            }
+            Spacer(Modifier.width(24.dp))
+            Column(Modifier.weight(0.58f).fillMaxHeight().verticalScroll(rememberScrollState())) {
+                steps()
+                Spacer(Modifier.height(12.dp))
+            }
+        }
+    } else {
+        Column(
+            Modifier
+                .fillMaxSize()
+                .background(Bg)
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 24.dp, vertical = 16.dp),
+        ) {
+            head()
+            nameBlock()
+            Spacer(Modifier.height(20.dp))
+            steps()
+            deleteBlock()
+            Spacer(Modifier.height(24.dp))
+        }
     }
 }
 

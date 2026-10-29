@@ -137,22 +137,32 @@ private fun App() {
             if (running) {
                 TimerScreen(state)
             } else {
-                Column(Modifier.fillMaxSize()) {
-                    Box(Modifier.weight(1f).fillMaxWidth()) {
-                        // Changement d'onglet : fondu court, le contenu ne glisse pas.
-                        AnimatedContent(
-                            targetState = tab,
-                            transitionSpec = { fadeIn(tween(180, easing = EaseOut)).togetherWith(fadeOut(tween(100))) },
-                            label = "tab",
-                        ) { t ->
-                            when (Tab.entries[t]) {
-                                Tab.TIMER -> QuickScreen()
-                                Tab.PRESETS -> PresetsScreen(onEdit = { editing = it })
-                                Tab.SETTINGS -> SettingsScreen()
-                            }
+                val content: @Composable () -> Unit = {
+                    // Changement d'onglet : fondu court, le contenu ne glisse pas.
+                    AnimatedContent(
+                        targetState = tab,
+                        transitionSpec = { fadeIn(tween(180, easing = EaseOut)).togetherWith(fadeOut(tween(100))) },
+                        label = "tab",
+                    ) { t ->
+                        when (Tab.entries[t]) {
+                            Tab.TIMER -> QuickScreen()
+                            Tab.PRESETS -> PresetsScreen(onEdit = { editing = it })
+                            Tab.SETTINGS -> SettingsScreen()
                         }
                     }
-                    BottomBar(tab) { tab = it }
+                }
+                if (isLandscape()) {
+                    // Paysage : la barre d'onglets passe sur le côté, sous le pouce gauche,
+                    // et rend toute la hauteur au contenu.
+                    Row(Modifier.fillMaxSize()) {
+                        SideRail(tab) { tab = it }
+                        Box(Modifier.weight(1f).fillMaxHeight()) { content() }
+                    }
+                } else {
+                    Column(Modifier.fillMaxSize()) {
+                        Box(Modifier.weight(1f).fillMaxWidth()) { content() }
+                        BottomBar(tab) { tab = it }
+                    }
                 }
             }
         }
@@ -224,6 +234,58 @@ private fun BottomBar(selected: Int, onSelect: (Int) -> Unit) {
                         color = color,
                         fontSize = 14.sp,
                         fontWeight = if (active) FontWeight.SemiBold else FontWeight.Medium,
+                    )
+                }
+            }
+        }
+    }
+}
+
+/** Paysage : barre verticale à gauche ; l'indicateur glisse de haut en bas (ease-in-out, 250 ms). */
+@Composable
+private fun SideRail(selected: Int, onSelect: (Int) -> Unit) {
+    BoxWithConstraints(
+        Modifier
+            .fillMaxHeight()
+            .padding(start = 8.dp, top = 12.dp, bottom = 12.dp)
+            .width(76.dp)
+            .clip(RoundedCornerShape(32.dp))
+            .background(Surface)
+            .padding(6.dp)
+    ) {
+        val itemHeight = maxHeight / Tab.entries.size
+        val indicatorY by animateDpAsState(itemHeight * selected, tween(250, easing = EaseInOut), label = "railIndicator")
+        Box(
+            Modifier
+                .offset(y = indicatorY)
+                .height(itemHeight)
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(26.dp))
+                .background(SurfaceHigh)
+        )
+        Column(Modifier.fillMaxSize()) {
+            Tab.entries.forEachIndexed { i, t ->
+                val active = i == selected
+                val color by animateColorAsState(
+                    if (active) TextPrimary else TextSecondary,
+                    tween(200, easing = EaseOut),
+                    label = "railColor",
+                )
+                Column(
+                    Modifier
+                        .weight(1f)
+                        .fillMaxWidth()
+                        .pressable { onSelect(i) },
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.Center,
+                ) {
+                    Icon(painterResource(t.icon), contentDescription = null, tint = color, modifier = Modifier.size(22.dp))
+                    Text(
+                        t.label,
+                        color = color,
+                        fontSize = 11.sp,
+                        fontWeight = if (active) FontWeight.SemiBold else FontWeight.Medium,
+                        modifier = Modifier.padding(top = 4.dp),
                     )
                 }
             }

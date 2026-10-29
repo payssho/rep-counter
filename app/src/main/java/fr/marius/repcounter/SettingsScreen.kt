@@ -21,6 +21,8 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -53,11 +55,14 @@ fun SettingsScreen() {
     val volume by SoftBeep.volume.collectAsState()
     fun set(t: (Settings) -> Settings) = AppSettings.update(context, t)
 
+    // En paysage, les lignes ne s'étirent pas sur toute la largeur : colonne centrée.
     Column(
         Modifier
             .fillMaxSize()
             .verticalScroll(rememberScrollState())
-            .padding(horizontal = 24.dp, vertical = 16.dp),
+            .padding(horizontal = 24.dp, vertical = 16.dp)
+            .wrapContentWidth(Alignment.CenterHorizontally)
+            .widthIn(max = 640.dp),
     ) {
         ScreenTitle("Réglages")
         Spacer(Modifier.height(24.dp))

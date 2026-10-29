@@ -22,6 +22,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -127,8 +128,7 @@ fun TimerScreen(s: TimerState) {
     var volumeBounds by remember { mutableStateOf(Rect.Zero) }
     var rootOffset by remember { mutableStateOf(Offset.Zero) }
 
-    Column(
-        Modifier
+    val touchWatcher = Modifier
             .fillMaxSize()
             .onGloballyPositioned { rootOffset = it.positionInRoot() }
             .pointerInput(Unit) {
@@ -140,8 +140,9 @@ fun TimerScreen(s: TimerState) {
                     }
                 }
             }
-            .padding(horizontal = 24.dp, vertical = 16.dp)
-    ) {
+
+    val landscape = isLandscape()
+    val header: @Composable () -> Unit = {
         Header(
             s, accentAnimated,
             volumeOpen = volumeOpen,
@@ -150,8 +151,10 @@ fun TimerScreen(s: TimerState) {
             onStop = { TimerEngine.stop(context) },
         )
 
-        Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
-            Ring(fraction * refill.value, accentAnimated)
+    }
+    val dialView: @Composable (Modifier) -> Unit = { m ->
+        Box(m, contentAlignment = Alignment.Center) {
+            Ring(fraction * refill.value, accentAnimated, landscape)
             AnimatedContent(
                 targetState = phaseKey,
                 transitionSpec = {
@@ -171,7 +174,7 @@ fun TimerScreen(s: TimerState) {
                     Text(
                         if (isDone) formatSec(s.config.totalSec.toLong()) else formatRemaining(remaining),
                         color = TextPrimary,
-                        fontSize = 88.sp,
+                        fontSize = if (landscape) 76.sp else 88.sp,
                         fontWeight = FontWeight.Light,
                         style = Tabular,
                     )
@@ -184,6 +187,8 @@ fun TimerScreen(s: TimerState) {
             }
         }
 
+    }
+    val controls: @Composable () -> Unit = {
         if (done) {
             PillButton(
                 text = "Recommencer",
@@ -229,6 +234,26 @@ fun TimerScreen(s: TimerState) {
                     },
                 )
             }
+        }
+    }
+
+    if (landscape) {
+        // Paysage : le cadran occupe la moitié gauche, toute la hauteur ; en-tête et
+        // commandes à droite, les boutons en bas sous le pouce.
+        Row(touchWatcher.padding(horizontal = 24.dp, vertical = 12.dp)) {
+            dialView(Modifier.weight(1f).fillMaxHeight())
+            Spacer(Modifier.width(24.dp))
+            Column(Modifier.weight(1f).fillMaxHeight()) {
+                header()
+                Spacer(Modifier.weight(1f))
+                controls()
+            }
+        }
+    } else {
+        Column(touchWatcher.padding(horizontal = 24.dp, vertical = 16.dp)) {
+            header()
+            dialView(Modifier.weight(1f).fillMaxWidth())
+            controls()
         }
     }
 }
@@ -524,8 +549,11 @@ private fun HoldToStopButton(onTap: () -> Unit, onConfirm: () -> Unit) {
 
 /** Anneau : se vide au rythme du temps restant (mouvement constant → linéaire, image par image). */
 @Composable
-private fun Ring(fraction: Float, color: Color) {
-    Canvas(Modifier.fillMaxWidth(0.86f).aspectRatio(1f)) {
+private fun Ring(fraction: Float, color: Color, landscape: Boolean) {
+    // Portrait : calé sur la largeur. Paysage : calé sur la hauteur, pour rester rond et entier.
+    val size = if (landscape) Modifier.fillMaxHeight(0.94f).aspectRatio(1f, matchHeightConstraintsFirst = true)
+    else Modifier.fillMaxWidth(0.86f).aspectRatio(1f)
+    Canvas(size) {
         val stroke = 10.dp.toPx()
         val inset = stroke / 2
         val arcSize = Size(size.width - stroke, size.height - stroke)

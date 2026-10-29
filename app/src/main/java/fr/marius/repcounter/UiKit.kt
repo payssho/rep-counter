@@ -31,6 +31,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -163,31 +164,40 @@ fun Stepper(
     onPlus: () -> Unit,
     trailing: (@Composable () -> Unit)? = null,
 ) {
+    // En paysage la hauteur manque : même réglage, en plus compact (boutons ≥ 48 dp).
+    val compact = isLandscape()
     Row(
         Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(28.dp))
+            .clip(RoundedCornerShape(if (compact) 24.dp else 28.dp))
             .background(Surface)
-            .padding(12.dp),
+            .padding(if (compact) 8.dp else 12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        StepButton("−", onMinus)
+        StepButton("−", if (compact) 48 else 56, onMinus)
         Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(label.uppercase(), color = TextSecondary, fontSize = 12.sp, letterSpacing = 1.5.sp)
+                Text(label.uppercase(), color = TextSecondary, fontSize = if (compact) 11.sp else 12.sp, letterSpacing = 1.5.sp)
                 trailing?.invoke()
             }
-            Text(value, color = accent, fontSize = 38.sp, fontWeight = FontWeight.SemiBold, style = Tabular)
+            Text(value, color = accent, fontSize = if (compact) 28.sp else 38.sp, fontWeight = FontWeight.SemiBold, style = Tabular)
         }
-        StepButton("+", onPlus)
+        StepButton("+", if (compact) 48 else 56, onPlus)
     }
 }
 
+/** Téléphone tenu en paysage (plus large que haut). */
 @Composable
-private fun StepButton(symbol: String, onStep: () -> Unit) {
+fun isLandscape(): Boolean {
+    val c = LocalConfiguration.current
+    return c.screenWidthDp > c.screenHeightDp
+}
+
+@Composable
+private fun StepButton(symbol: String, size: Int, onStep: () -> Unit) {
     Box(
         Modifier
-            .size(56.dp)
+            .size(size.dp)
             .repeatingPress(onStep)
             .clip(CircleShape)
             .background(SurfaceHigh),
