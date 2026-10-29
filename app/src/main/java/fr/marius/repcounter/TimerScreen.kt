@@ -160,7 +160,7 @@ fun TimerScreen(s: TimerState) {
 
     val landscape = isLandscape()
     // Progression du maintien sur « arrêter » : le doigt cache le bouton, donc elle se lit
-    // ailleurs (titre de l'en-tête, voile rouge sur tout l'écran).
+    // ailleurs (titre de l'en-tête).
     val stopProgress = remember { Animatable(0f) }
     val header: @Composable () -> Unit = {
         Header(
@@ -322,11 +322,6 @@ fun TimerScreen(s: TimerState) {
                 dialView(Modifier.weight(1f).fillMaxWidth())
                 controls()
             }
-        }
-
-        // Voile rouge qui monte avec le maintien sur « arrêter » (visible malgré le doigt).
-        if (stopProgress.value > 0f) {
-            Box(Modifier.fillMaxSize().background(Danger.copy(alpha = 0.22f * stopProgress.value)))
         }
 
         // Poids de l'exo, réglable sans quitter le chrono.
@@ -569,8 +564,8 @@ private fun VolumeControl(
  * - simple touche : une petite bulle « Maintiens pour arrêter » sort du bouton
  *   (origine à droite, 0.95 → 1 + fondu, 150 ms ease-out) et repart seule après 1,4 s ;
  * - maintien : le doigt cache le bouton, donc la progression se lit ailleurs : « Arrêt… » et
- *   une jauge rouge à la place du titre, un voile rouge qui monte sur l'écran, et un petit
- *   tic de vibration à chaque quart. 1 s, linéaire (c'est une progression) ;
+ *   une jauge rouge à la place du titre, et un petit tic de vibration à chaque quart. Le fond
+ *   ne change pas. 1 s, linéaire (c'est une progression) ;
  * - relâché trop tôt : retour en 200 ms ease-out. Lent quand on décide, rapide quand
  *   le système répond.
  */
