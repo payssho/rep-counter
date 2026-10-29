@@ -77,6 +77,15 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.delay
+import androidx.compose.animation.core.Animatable
+import androidx.compose.foundation.gestures.Orientation
+import androidx.compose.foundation.gestures.draggable
+import androidx.compose.foundation.gestures.rememberDraggableState
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.LocalDensity
+import kotlinx.coroutines.launch
 
 /** Une couleur par muscle, comme sur les planches d'anatomie : on reconnaît le groupe d'un coup d'œil. */
 fun muscleColor(m: Muscle?): Color = when (m) {
@@ -230,7 +239,11 @@ fun WorkoutEditor(initial: Workout, isNew: Boolean, onClose: () -> Unit) {
     // Exo dont on règle le chrono (feuille du bas) ; le dernier reste affiché pendant la fermeture.
     var chronoFor by remember { mutableStateOf<Int?>(null) }
     val lastChrono = remember { mutableStateOf(0) }
-    chronoFor?.let { lastChrono.value = it }
+    val lastChronoItem = remember { mutableStateOf<WorkoutItem?>(null) }
+    chronoFor?.let { i ->
+        lastChrono.value = i
+        items.getOrNull(i)?.let { lastChronoItem.value = it }
+    }
 
     val head: @Composable () -> Unit = {
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -356,18 +369,19 @@ fun WorkoutEditor(initial: Workout, isNew: Boolean, onClose: () -> Unit) {
 
         // Chrono d'un exo : petite feuille qui monte du bas.
         Sheet(visible = chronoFor != null, onClose = { chronoFor = null }) {
+            // Exo figé à l'ouverture : après « Retirer », la feuille qui se ferme ne montre pas le suivant.
             val i = lastChrono.value
-            items.getOrNull(i)?.let { item ->
+            lastChronoItem.value?.let { item ->
                 ChronoChooser(
                     item = item,
                     presets = presets,
                     onPick = {
-                        items[i] = item.copy(presetId = it)
+                        if (i < items.size) items[i] = item.copy(presetId = it)
                         chronoFor = null
                     },
                     onRemove = {
                         chronoFor = null
-                        items.removeAt(i)
+                        if (i < items.size) items.removeAt(i)
                     },
                 )
             }
@@ -752,7 +766,8 @@ private fun RunScreen() {
                     art = exerciseArt[item.exerciseId],
                     modifier = m,
                     dimmed = true,
-                    onClick = null,
+                    // Un exo déjà fait se refait d'une touche (il repasse en cours).
+                    onClick = { WorkoutRunStore.redo(context, item) },
                     corner = {
                         Box(
                             Modifier.padding(8.dp).size(24.dp).clip(CircleShape).background(Work),
@@ -956,19 +971,30 @@ private fun <T> TileGrid(
 // ---------------------------------------------------------------- Petits composants
 
 /**
- * Feuille du bas : voile en fondu, panneau qui monte (EaseDrawer, 300 ms) et redescend plus
- * vite. Toucher le voile ou faire retour la referme.
+ * Feuille du bas, facile à fermer de quatre façons :
+ * - le bouton × en haut à droite ;
+ * - glisser le haut de la feuille vers le bas (elle suit le doigt, se ferme au-delà de
+ *   96 dp ou sur un geste rapide, sinon revient en 200 ms ease-out) ;
+ * - toucher le voile autour ;
+ * - le bouton retour du téléphone.
+ * Entrée EaseDrawer 300 ms, sortie plus rapide (220 ms).
  */
 @Composable
 private fun Sheet(visible: Boolean, onClose: () -> Unit, content: @Composable ColumnScope.() -> Unit) {
-    val maxHeight = (LocalConfiguration.current.screenHeightDp * 0.8f).dp
+    val maxHeight = (LocalConfiguration.current.screenHeightDp * 0.72f).dp
+    val density = LocalDensity.current
+    val scope = rememberCoroutineScope()
+    val drag = remember { Animatable(0f) }
+    val close by rememberUpdatedState(onClose)
+    LaunchedEffect(visible) { if (visible) drag.snapTo(0f) }
+
     Box(Modifier.fillMaxSize()) {
         AnimatedVisibility(visible = visible, enter = fadeIn(tween(200, easing = EaseOut)), exit = fadeOut(tween(150))) {
             Box(
                 Modifier
                     .fillMaxSize()
                     .background(Color.Black.copy(alpha = 0.55f))
-                    .pointerInput(Unit) { detectTapGestures { onClose() } }
+                    .pointerInput(Unit) { detectTapGestures { close() } }
             )
         }
         AnimatedVisibility(
@@ -982,26 +1008,48 @@ private fun Sheet(visible: Boolean, onClose: () -> Unit, content: @Composable Co
                     .widthIn(max = 640.dp)
                     .fillMaxWidth()
                     .heightIn(max = maxHeight)
+                    .graphicsLayer { translationY = drag.value }
                     .clip(RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp))
                     .background(Surface)
                     // Les touches dans le panneau ne ferment pas la feuille.
-                    .pointerInput(Unit) { detectTapGestures { } }
-                    .verticalScroll(rememberScrollState())
-                    .padding(start = 20.dp, end = 20.dp, top = 10.dp, bottom = 24.dp),
+                    .pointerInput(Unit) { detectTapGestures { } },
             ) {
+                // Haut de la feuille : poignée et ×. Toute la bande (56 dp) se glisse vers le bas.
                 Box(
                     Modifier
-                        .align(Alignment.CenterHorizontally)
-                        .size(width = 36.dp, height = 4.dp)
-                        .clip(RoundedCornerShape(50))
-                        .background(SurfaceHigh)
-                )
-                Spacer(Modifier.height(16.dp))
-                content()
+                        .fillMaxWidth()
+                        .height(56.dp)
+                        .draggable(
+                            orientation = Orientation.Vertical,
+                            state = rememberDraggableState { delta ->
+                                scope.launch { drag.snapTo((drag.value + delta).coerceAtLeast(0f)) }
+                            },
+                            onDragStopped = { velocity ->
+                                if (drag.value > with(density) { 96.dp.toPx() } || velocity > 1500f) close()
+                                else drag.animateTo(0f, tween(200, easing = EaseOut))
+                            },
+                        ),
+                ) {
+                    Box(
+                        Modifier
+                            .align(Alignment.Center)
+                            .size(width = 44.dp, height = 5.dp)
+                            .clip(RoundedCornerShape(50))
+                            .background(TextSecondary.copy(alpha = 0.5f))
+                    )
+                    Box(Modifier.align(Alignment.CenterEnd).padding(end = 10.dp)) {
+                        CircleIconButton(R.drawable.ic_close, SurfaceHigh, TextPrimary, size = 40, description = "Fermer") { close() }
+                    }
+                }
+                Column(
+                    Modifier
+                        .verticalScroll(rememberScrollState())
+                        .padding(start = 20.dp, end = 20.dp, bottom = 24.dp),
+                ) { content() }
             }
         }
     }
-    if (visible) BackHandler { onClose() }
+    if (visible) BackHandler { close() }
 }
 
 @Composable

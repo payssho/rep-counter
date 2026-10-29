@@ -286,6 +286,7 @@ data class WorkoutRun(
 
 object WorkoutRunStore {
     private const val PREFS = "workout_run"
+    private const val STALE_MS = 4 * 60 * 60 * 1000L
 
     private val _run = MutableStateFlow<WorkoutRun?>(null)
     val run: StateFlow<WorkoutRun?> = _run
@@ -298,9 +299,16 @@ object WorkoutRunStore {
 
     fun ensureLoaded(context: Context) {
         if (loaded) return
-        _run.value = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString("run", null)
-            ?.let { runCatching { parse(it) }.getOrNull() }
+        val p = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        _run.value = p.getString("run", null)?.let { runCatching { parse(it) }.getOrNull() }
         loaded = true
+        // Séance oubliée (rien touché depuis 4 h) : on la clôt, sa notification avec.
+        val updatedAt = p.getLong("updatedAt", 0)
+        if (_run.value != null && _run.value?.current == null &&
+            System.currentTimeMillis() - updatedAt > STALE_MS
+        ) {
+            set(context, null)
+        }
     }
 
     fun start(context: Context, workout: Workout) =
@@ -321,10 +329,17 @@ object WorkoutRunStore {
 
     /** « Refaire » sur l'écran de fin : le dernier exo fait repart. */
     fun redoLast(context: Context) {
+        val last = current(context)?.done?.lastOrNull() ?: return
+        redo(context, last)
+    }
+
+    /** Refaire un exo déjà fait (touché dans « Faits » ou « Refaire cet exo »). */
+    fun redo(context: Context, item: WorkoutItem) {
         val run = current(context) ?: return
-        val last = run.done.lastOrNull() ?: return
-        TimerEngine.start(context, WorkoutStore.configFor(last))
-        set(context, run.copy(done = run.done.dropLast(1), current = last))
+        val i = run.done.lastIndexOf(item)
+        if (i < 0) return
+        TimerEngine.start(context, WorkoutStore.configFor(item))
+        set(context, run.copy(done = run.done.toMutableList().apply { removeAt(i) }, current = item))
     }
 
     /**
@@ -348,6 +363,7 @@ object WorkoutRunStore {
         _run.value = run
         val p = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
         if (run == null) p.remove("run") else p.putString("run", toJson(run).toString())
+        p.putLong("updatedAt", System.currentTimeMillis())
         p.apply()
         // Notification « choisis ton prochain exo » entre deux exos.
         if (sync) TimerEngine.sync(context.applicationContext)

@@ -230,12 +230,17 @@ fun TimerScreen(s: TimerState) {
     val controls: @Composable () -> Unit = {
         if (done && run != null) {
             // Fin d'un exo de la séance : retour au choix du prochain exo.
+            // Dernier exo fini : le bouton clôt la séance (plus de notification qui traîne).
+            val last = run.remaining.isEmpty()
             PillButton(
-                text = if (run.remaining.isEmpty()) "Voir la séance" else "Exo suivant",
+                text = if (last) "Terminer la séance" else "Exo suivant",
                 container = Work,
                 content = Bg,
                 modifier = Modifier.fillMaxWidth().height(64.dp),
-                onClick = { TimerEngine.stop(context) },
+                onClick = {
+                    TimerEngine.stop(context)
+                    if (last) WorkoutRunStore.end(context)
+                },
             )
             Spacer(Modifier.height(12.dp))
             PillButton(

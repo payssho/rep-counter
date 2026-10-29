@@ -93,22 +93,23 @@ object LiveNotifier {
     private fun updateBetween(context: Context) {
         val nm = context.getSystemService(NotificationManager::class.java)
         val run = WorkoutRunStore.current(context)
-        if (run == null) {
+        // Plus de séance, ou tous les exos faits : rien à choisir, la notification s'en va.
+        if (run == null || (run.remaining.isEmpty() && run.current == null)) {
             nm.cancel(ID_BETWEEN)
             return
         }
         createChannels(context)
-        val allDone = run.remaining.isEmpty() && run.current == null
         val n = Notification.Builder(context, CHANNEL_RUN)
             .setSmallIcon(R.drawable.ic_timer)
-            .setContentTitle(if (allDone) "Séance terminée" else "Choisis ton prochain exo")
+            .setContentTitle("Choisis ton prochain exo")
             .setContentText("${run.name} · ${run.done.size}/${run.total} faits")
-            .setOngoing(!allDone)
             .setOnlyAlertOnce(true)
             .setShowWhen(false)
             .setColor(WORK_COLOR)
             .setVisibility(Notification.VISIBILITY_PUBLIC)
             .setContentIntent(openAppIntent(context))
+            // Séance finie plus tôt que prévu : on la clôt d'ici, sans ouvrir l'app.
+            .addAction(action(context, ActionReceiver.ACTION_END_RUN, "Terminer la séance"))
             .build()
         nm.notify(ID_BETWEEN, n)
     }
