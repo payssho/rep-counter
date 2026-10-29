@@ -4,6 +4,7 @@ import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.AnimationVector1D
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
@@ -167,12 +168,16 @@ fun TimerScreen(s: TimerState) {
             onVolumeToggle = { volumeOpen = !volumeOpen },
             onVolumeBounds = { volumeBounds = it },
             onStop = { TimerEngine.stop(context) },
+            stopProgress = stopProgress,
         )
 
     }
     // Pendant une séance : l'exo a sa propre carte, hors de l'anneau (dessin, nom, muscles).
     // L'anneau ne garde que la phase et le temps, lisibles d'un coup d'œil.
     var weightOpen by remember { mutableStateOf(false) }
+    // Progression du maintien sur « arrêter » : le doigt cache le bouton, donc elle se lit
+    // ailleurs (titre de l'en-tête, voile rouge sur tout l'écran).
+    val stopProgress = remember { Animatable(0f) }
     val exerciseCard: @Composable () -> Unit = {
         if (runExercise != null) {
             Spacer(Modifier.height(12.dp))
@@ -289,10 +294,8 @@ fun TimerScreen(s: TimerState) {
                     content = TextPrimary,
                     size = 64,
                     description = if (s.phase == Phase.REST) "Passer le repos" else "Passer",
-                    onClick = {
-                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                        TimerEngine.skip(context)
-                    },
+                    // Le signal (vibration, son) vient de Feedback, comme un vrai changement de phase.
+                    onClick = { TimerEngine.skip(context) },
                 )
             }
         }
@@ -319,6 +322,11 @@ fun TimerScreen(s: TimerState) {
                 dialView(Modifier.weight(1f).fillMaxWidth())
                 controls()
             }
+        }
+
+        // Voile rouge qui monte avec le maintien sur « arrêter » (visible malgré le doigt).
+        if (stopProgress.value > 0f) {
+            Box(Modifier.fillMaxSize().background(Danger.copy(alpha = 0.22f * stopProgress.value)))
         }
 
         // Poids de l'exo, réglable sans quitter le chrono.
@@ -374,9 +382,11 @@ private fun Header(
     onVolumeToggle: () -> Unit,
     onVolumeBounds: (Rect) -> Unit,
     onStop: () -> Unit,
+    stopProgress: Animatable<Float, AnimationVector1D>,
 ) {
     val c = s.config
     val done = s.status == Status.DONE
+    val p = stopProgress.value
 
     Column(Modifier.fillMaxWidth()) {
         BoxWithConstraints(Modifier.fillMaxWidth().height(56.dp)) {
@@ -387,7 +397,7 @@ private fun Header(
                     .align(Alignment.CenterStart)
                     // Le titre ne passe jamais sous les boutons volume / arrêter.
                     .padding(end = if (done) 0.dp else 108.dp)
-                    .alpha(titleAlpha)
+                    .alpha(titleAlpha * (1f - (p * 4f).coerceAtMost(1f)))
             ) {
                 Text(
                     title.ifBlank { "Minuteur" }.uppercase(),
@@ -422,6 +432,22 @@ private fun Header(
                     }
                 }
             }
+            // Maintien sur « arrêter » : le titre laisse place à « Arrêt… » et à une jauge rouge
+            // qui se remplit vers le bouton. Placés à gauche, hors du doigt.
+            if (p > 0f) {
+                Column(
+                    Modifier
+                        .align(Alignment.CenterStart)
+                        .width(maxWidth - 108.dp)
+                        .alpha((p * 4f).coerceAtMost(1f))
+                ) {
+                    Text("Arrêt…", color = Danger, fontSize = 26.sp, fontWeight = FontWeight.Bold)
+                    Spacer(Modifier.height(6.dp))
+                    Box(Modifier.fillMaxWidth().height(6.dp).clip(RoundedCornerShape(50)).background(Surface)) {
+                        Box(Modifier.fillMaxWidth(p).fillMaxHeight().clip(RoundedCornerShape(50)).background(Danger))
+                    }
+                }
+            }
             if (!done) {
                 Row(Modifier.align(Alignment.CenterEnd), verticalAlignment = Alignment.CenterVertically) {
                     VolumeControl(
@@ -431,10 +457,10 @@ private fun Header(
                         onToggle = onVolumeToggle,
                         modifier = Modifier.onGloballyPositioned { onVolumeBounds(it.boundsInRoot()) },
                     )
-                    // Place réservée au bouton arrêter, dessiné par-dessus (il s'étire au maintien).
+                    // Place réservée au bouton arrêter.
                     Spacer(Modifier.width(52.dp))
                 }
-                StopControl(Modifier.align(Alignment.CenterEnd), onConfirm = onStop)
+                StopControl(Modifier.align(Alignment.CenterEnd), stopProgress, onConfirm = onStop)
             }
         }
         Spacer(Modifier.height(10.dp))
@@ -542,13 +568,14 @@ private fun VolumeControl(
  * Arrêter (recettes « hold to confirm » et « tooltip » des skills animate / emil-design-eng) :
  * - simple touche : une petite bulle « Maintiens pour arrêter » sort du bouton
  *   (origine à droite, 0.95 → 1 + fondu, 150 ms ease-out) et repart seule après 1,4 s ;
- * - maintien : le bouton grossit à mesure qu'il se remplit de rouge, sans texte. Il dépasse
- *   du doigt, on voit la progression. 1 s, linéaire (c'est une progression) ;
+ * - maintien : le doigt cache le bouton, donc la progression se lit ailleurs : « Arrêt… » et
+ *   une jauge rouge à la place du titre, un voile rouge qui monte sur l'écran, et un petit
+ *   tic de vibration à chaque quart. 1 s, linéaire (c'est une progression) ;
  * - relâché trop tôt : retour en 200 ms ease-out. Lent quand on décide, rapide quand
  *   le système répond.
  */
 @Composable
-private fun StopControl(modifier: Modifier = Modifier, onConfirm: () -> Unit) {
+private fun StopControl(modifier: Modifier = Modifier, progress: Animatable<Float, AnimationVector1D>, onConfirm: () -> Unit) {
     var hint by remember { mutableStateOf(0) }
     LaunchedEffect(hint) {
         if (hint > 0) {
@@ -575,19 +602,17 @@ private fun StopControl(modifier: Modifier = Modifier, onConfirm: () -> Unit) {
                     .padding(horizontal = 12.dp, vertical = 6.dp),
             )
         }
-        HoldToStopButton(onTap = { hint++ }, onConfirm = onConfirm)
+        HoldToStopButton(progress, onTap = { hint++ }, onConfirm = onConfirm)
     }
 }
 
 @Composable
-private fun HoldToStopButton(onTap: () -> Unit, onConfirm: () -> Unit) {
-    val progress = remember { Animatable(0f) }
+private fun HoldToStopButton(progress: Animatable<Float, AnimationVector1D>, onTap: () -> Unit, onConfirm: () -> Unit) {
     val scope = rememberCoroutineScope()
     val haptic = LocalHapticFeedback.current
     var pressed by remember { mutableStateOf(false) }
     val press by animateFloatAsState(if (pressed) 0.97f else 1f, tween(120, easing = EaseOut), label = "press")
-    // Grossit avec la progression : ×1.6 au moment où ça s'arrête.
-    val scale = press * (1f + 0.6f * progress.value)
+    val scale = press
 
     Box(
         Modifier
@@ -604,7 +629,15 @@ private fun HoldToStopButton(onTap: () -> Unit, onConfirm: () -> Unit) {
                         // Petit délai : une simple touche ne fait pas bouger le bouton.
                         delay(120)
                         haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                        progress.animateTo(1f, tween(((1f - progress.value) * 1000).toInt().coerceAtLeast(1), easing = LinearEasing))
+                        var ticks = (progress.value * 4).toInt()
+                        progress.animateTo(1f, tween(((1f - progress.value) * 1000).toInt().coerceAtLeast(1), easing = LinearEasing)) {
+                            // Un tic à 25 %, 50 %, 75 % : on sent que ça avance sans regarder.
+                            val q = (value * 4).toInt()
+                            if (q > ticks && q < 4) {
+                                ticks = q
+                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            }
+                        }
                         haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                         onConfirm()
                     }

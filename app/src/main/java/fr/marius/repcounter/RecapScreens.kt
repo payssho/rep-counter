@@ -144,8 +144,9 @@ fun WeightChip(exerciseId: String, onClick: (() -> Unit)?) {
 }
 
 /**
- * Réglage du poids d'un exo : − / + (2,5 kg ou 5 lbs, en continu si on maintient), unité
- * kg / lbs, et « Sans poids ». Enregistré tout de suite, gardé pour les prochaines fois.
+ * Réglage du poids d'un exo : − / + (2,5 kg ou 5 lbs, en continu si on maintient) et
+ * « Retirer le poids ». L'unité (kg / lbs) se choisit dans les Réglages seulement.
+ * Enregistré tout de suite, gardé pour les prochaines fois.
  */
 @Composable
 fun WeightEditor(exerciseId: String) {
@@ -165,40 +166,28 @@ fun WeightEditor(exerciseId: String) {
     }
 
     Text("POIDS", color = TextSecondary, fontSize = 12.sp, letterSpacing = 1.5.sp, modifier = Modifier.padding(start = 4.dp, bottom = 8.dp))
+    // Sans poids : « 0 kg » en gris, sur une ligne, comme une valeur de départ (pas un texte
+    // qui déborde). L'unité vient des Réglages.
     Stepper(
-        label = "Charge",
-        value = kg?.let { formatWeight(it, unit) } ?: "Sans poids",
+        label = if (kg == null) "Sans poids" else "Charge",
+        value = formatWeight(kg ?: 0.0, unit),
+        accent = if (kg == null) TextSecondary else TextPrimary,
         onMinus = { if (kg != null) shift(-1) },
         onPlus = { shift(+1) },
     )
-    Spacer(Modifier.height(10.dp))
-    Row(verticalAlignment = Alignment.CenterVertically) {
-        WeightUnit.entries.forEach { u ->
-            val active = u == unit
-            val bg by animateColorAsState(if (active) Work else SurfaceHigh, tween(150, easing = EaseOut), label = "unit")
-            Text(
-                u.label,
-                color = if (active) Bg else TextPrimary,
-                fontSize = 14.sp,
-                fontWeight = FontWeight.SemiBold,
-                modifier = Modifier
-                    .padding(end = 8.dp)
-                    .pressable { AppSettings.update(context) { it.copy(weightUnit = u) } }
-                    .clip(RoundedCornerShape(50))
-                    .background(bg)
-                    .padding(horizontal = 16.dp, vertical = 10.dp),
-            )
-        }
-        Spacer(Modifier.weight(1f))
-        if (kg != null) {
-            Text(
-                "Sans poids",
-                color = TextSecondary,
-                fontSize = 14.sp,
-                fontWeight = FontWeight.Medium,
-                modifier = Modifier.pressable { WeightStore.set(context, exerciseId, null) }.padding(10.dp),
-            )
-        }
+    if (kg != null) {
+        Text(
+            "Retirer le poids",
+            color = TextSecondary,
+            fontSize = 14.sp,
+            fontWeight = FontWeight.Medium,
+            textAlign = TextAlign.Center,
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(top = 6.dp)
+                .pressable { WeightStore.set(context, exerciseId, null) }
+                .padding(10.dp),
+        )
     }
 }
 

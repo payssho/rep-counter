@@ -130,11 +130,16 @@ object TimerEngine {
     }
 
     /** Passe directement à la phase suivante (ex. sauter le repos). */
-    fun skip(context: Context) = update(context) {
-        if (!it.isActive) return@update it
-        val n = next(it, System.currentTimeMillis())
-        // Passer une phase en pause relance le minuteur.
-        if (n.status == Status.DONE) n else n.copy(status = Status.RUNNING)
+    fun skip(context: Context) {
+        ensureLoaded(context)
+        if (!_state.value.isActive) return
+        update(context) {
+            val n = next(it, System.currentTimeMillis())
+            // Passer une phase en pause relance le minuteur.
+            if (n.status == Status.DONE) n else n.copy(status = Status.RUNNING)
+        }
+        // Même signal qu'une fin de phase normale (vibration et son selon les Réglages).
+        Feedback.phaseChanged(context, _state.value)
     }
 
     /**
