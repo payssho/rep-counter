@@ -551,9 +551,9 @@ private fun HoldToStopButton(onTap: () -> Unit, onConfirm: () -> Unit) {
 @Composable
 private fun Ring(fraction: Float, color: Color, landscape: Boolean) {
     // Portrait : calé sur la largeur. Paysage : calé sur la hauteur, pour rester rond et entier.
-    val size = if (landscape) Modifier.fillMaxHeight(0.94f).aspectRatio(1f, matchHeightConstraintsFirst = true)
+    val ringSize = if (landscape) Modifier.fillMaxHeight(0.94f).aspectRatio(1f, matchHeightConstraintsFirst = true)
     else Modifier.fillMaxWidth(0.86f).aspectRatio(1f)
-    Canvas(size) {
+    Canvas(ringSize) {
         val stroke = 10.dp.toPx()
         val inset = stroke / 2
         val arcSize = Size(size.width - stroke, size.height - stroke)
