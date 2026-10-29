@@ -169,6 +169,13 @@ fun SettingsScreen() {
                     color = TextSecondary,
                     fontSize = 13.sp,
                 )
+                Spacer(Modifier.height(12.dp))
+                Text("Schémas des muscles", color = TextPrimary, fontSize = 16.sp, fontWeight = FontWeight.Medium)
+                Text(
+                    "Tracés MuscleMap (Jsplice et contributeurs), licence MIT. github.com/Jsplice/MuscleMap",
+                    color = TextSecondary,
+                    fontSize = 13.sp,
+                )
             }
         }
         Spacer(Modifier.height(24.dp))

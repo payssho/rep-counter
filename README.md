@@ -46,3 +46,6 @@ Kotlin + Jetpack Compose, `minSdk 26`, `targetSdk 36`. Build : `./gradlew assemb
 Dessins des exercices (`app/src/main/res/drawable-nodpi/ex_*.png`) : [Everkinetic](https://github.com/everkinetic/data)
 par Greg Priday, licence [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/). Adaptation : traits passés en
 blanc sur fond transparent et recadrés en carré ; ces images adaptées restent sous CC BY-SA 4.0.
+
+Schémas du corps (`app/src/main/res/drawable-nodpi/body_*.webp`) : rendus à partir des tracés de
+[MuscleMap](https://github.com/Jsplice/MuscleMap) (`@musclemap/assets`), © Jsplice / MuscleMap contributors, licence MIT.

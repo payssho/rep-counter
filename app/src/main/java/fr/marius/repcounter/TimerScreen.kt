@@ -177,12 +177,20 @@ fun TimerScreen(s: TimerState) {
                 // Pendant une séance : le logo de l'exo, en haut de l'anneau, couleur de la phase.
                 if (runExercise != null) {
                     val art = exerciseArt[runExercise.id]
-                    Icon(
-                        painterResource(art ?: muscleIcon(runExercise.muscle)),
-                        contentDescription = runExercise.name,
-                        tint = if (art != null) TextPrimary else accentAnimated,
-                        modifier = Modifier.size(if (landscape) 64.dp else 92.dp),
-                    )
+                    if (art != null) {
+                        Icon(
+                            painterResource(art),
+                            contentDescription = runExercise.name,
+                            tint = TextPrimary,
+                            modifier = Modifier.size(if (landscape) 64.dp else 92.dp),
+                        )
+                    } else {
+                        androidx.compose.foundation.Image(
+                            painterResource(bodyFor(runExercise.id)),
+                            contentDescription = runExercise.name,
+                            modifier = Modifier.height(if (landscape) 64.dp else 92.dp),
+                        )
+                    }
                     Spacer(Modifier.height(4.dp))
                 }
                 AnimatedContent(
