@@ -223,6 +223,7 @@ object TimerEngine {
 
     /** Propage l'état : notification live, service (bips), tuile, alarme de secours. */
     fun sync(context: Context, s: TimerState = current(context)) {
+        WorkoutRunStore.onTimerState(context, s)
         LiveNotifier.update(context, s)
         if (s.isActive) TimerService.ensureRunning(context) else TimerService.stop(context)
         runCatching {

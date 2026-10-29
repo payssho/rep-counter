@@ -4,20 +4,23 @@ Compteur de répétitions ultra simple pour la salle, pensé pour les Samsung Ga
 
 ## Ce que fait l'app
 
-Trois onglets en bas de l'écran :
+Quatre onglets en bas de l'écran (sur le côté en paysage) :
 
 - **Minuteur** : minuteur de séries sans preset (séries, travail, repos ; derniers réglages gardés).
-- **Presets** : liste de presets nommés, création, modification, suppression, bouton ▶ pour lancer.
-  Un preset peut ajouter un temps de **préparation** avant la première série et un **temps avant l'exo suivant** après la dernière.
-- **Chrono** : chronomètre simple (démarrer, pause, réinitialiser).
+- **Séances** : séances de plusieurs exos (bibliothèque d'environ 55 exos et machines de salle type Basic-Fit /
+  Fitness Park, exos perso possibles, 5 séances prêtes). Chaque exo peut utiliser un preset de chrono.
+  Pendant la séance, on choisit librement l'exo suivant à la fin de chaque chrono, et « Machine prise ? »
+  propose des remplaçants.
+- **Presets** : chronos nommés (préparation et temps avant l'exo suivant facultatifs), bouton ▶ pour lancer.
+- **Réglages** : affichage live, jauge de la pastille, boutons de notification, vibration, son des bips,
+  baisse de la musique, volume.
 
-Pendant une séance : grand compte à rebours, anneau, « Série 1 / 4 » avec une pastille par série, Pause et Passer,
-« Maintenir pour arrêter » avec une jauge rouge. Vibration à chaque changement de phase et **bips doux 3-2-1**
-avant la fin de chaque phase (volume média, la musique continue).
+Pendant un chrono : grand compte à rebours, anneau, « Série 1 / 4 », retour / pause / passer, arrêt par maintien,
+bips 3-2-1 qui passent par-dessus la musique.
 
-- **Notification live** : « Série 1/4 » et le temps qui descend, avec Pause / Passer / Arrêter.
-  Sur Android 16, demandée en *Live Update* (chip, Now Bar sur One UI 8) avec une barre segmentée.
-- **Tuile « Minuteur »** du panneau rapide : « Série 1/4 » + temps restant. Appui : démarrer / pause.
+- **Notification live** (Live Update Android 16, pastille et Now Bar One UI 8) : « Série 1/4 » et le temps,
+  nom de l'exo en petit pendant une séance. Entre deux exos, une petite notification « Choisis ton prochain exo ».
+- **Tuile « Minuteur »** du panneau rapide : temps restant, appui pour démarrer / mettre en pause.
 
 ## Installer
 

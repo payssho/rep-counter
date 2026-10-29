@@ -19,6 +19,8 @@ import kotlin.math.roundToInt
 object LiveNotifier {
     const val CHANNEL_LIVE = "live_timer"
     const val ID_LIVE = 1
+    const val CHANNEL_RUN = "workout_run"
+    const val ID_BETWEEN = 2
 
     val WORK_COLOR = Color.parseColor("#C6F432")
     val REST_COLOR = Color.parseColor("#7CC8FF")
@@ -48,6 +50,12 @@ object LiveNotifier {
             lockscreenVisibility = Notification.VISIBILITY_PUBLIC
         }
         nm.createNotificationChannel(live)
+        // Entre deux exos d'une séance : discrète, sans son ni pop-up.
+        val run = NotificationChannel(CHANNEL_RUN, "Séance en cours", NotificationManager.IMPORTANCE_LOW).apply {
+            setShowBadge(false)
+            lockscreenVisibility = Notification.VISIBILITY_PUBLIC
+        }
+        nm.createNotificationChannel(run)
         // Ancien canal de la première version.
         nm.deleteNotificationChannel("live_chrono")
         nm.deleteNotificationChannel("rest_done")
@@ -70,10 +78,39 @@ object LiveNotifier {
         val nm = context.getSystemService(NotificationManager::class.java)
         if (!s.isActive) {
             nm.cancel(ID_LIVE)
+            updateBetween(context)
+            return
+        }
+        nm.cancel(ID_BETWEEN)
+        createChannels(context)
+        nm.notify(ID_LIVE, build(context, s))
+    }
+
+    /**
+     * Séance lancée mais aucun chrono en cours : une petite notification fixe rappelle où on
+     * en est et rouvre l'app sur le choix du prochain exo. Pas de Live Update : rien ne défile.
+     */
+    private fun updateBetween(context: Context) {
+        val nm = context.getSystemService(NotificationManager::class.java)
+        val run = WorkoutRunStore.current(context)
+        if (run == null) {
+            nm.cancel(ID_BETWEEN)
             return
         }
         createChannels(context)
-        nm.notify(ID_LIVE, build(context, s))
+        val allDone = run.remaining.isEmpty() && run.current == null
+        val n = Notification.Builder(context, CHANNEL_RUN)
+            .setSmallIcon(R.drawable.ic_timer)
+            .setContentTitle(if (allDone) "Séance terminée" else "Choisis ton prochain exo")
+            .setContentText("${run.name} · ${run.done.size}/${run.total} faits")
+            .setOngoing(!allDone)
+            .setOnlyAlertOnce(true)
+            .setShowWhen(false)
+            .setColor(WORK_COLOR)
+            .setVisibility(Notification.VISIBILITY_PUBLIC)
+            .setContentIntent(openAppIntent(context))
+            .build()
+        nm.notify(ID_BETWEEN, n)
     }
 
     /**
@@ -117,6 +154,9 @@ object LiveNotifier {
             .setVisibility(Notification.VISIBILITY_PUBLIC)
             .setColor(color)
             .setContentIntent(openAppIntent(context))
+
+        // Pendant une séance : le nom de l'exo en petit, en tête de la notification.
+        if (WorkoutRunStore.current(context)?.current != null && c.name.isNotBlank()) b.setSubText(c.name)
 
         if (settings.notifButtons) {
             // Libellés en symboles typographiques (pas d'émoji) : Samsung n'affiche pas les

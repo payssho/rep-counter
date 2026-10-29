@@ -108,6 +108,10 @@ fun TimerScreen(s: TimerState) {
 
     val done = s.status == Status.DONE
     val paused = s.status == Status.PAUSED
+    // Chrono terminé qui faisait partie de la séance en cours (pas un minuteur lancé à côté).
+    val run = WorkoutRunStore.run.collectAsState().value?.takeIf { r ->
+        r.done.lastOrNull()?.let { WorkoutStore.exercise(it.exerciseId)?.name } == s.config.name
+    }
     val accent = if (done) TextPrimary else phaseColor(s.phase)
     val accentAnimated by animateColorAsState(accent, tween(300, easing = EaseOut), label = "accent")
     val remaining = s.remainingMs(now)
@@ -211,7 +215,24 @@ fun TimerScreen(s: TimerState) {
 
     }
     val controls: @Composable () -> Unit = {
-        if (done) {
+        if (done && run != null) {
+            // Fin d'un exo de la séance : retour au choix du prochain exo.
+            PillButton(
+                text = if (run.remaining.isEmpty()) "Voir la séance" else "Exo suivant",
+                container = Work,
+                content = Bg,
+                modifier = Modifier.fillMaxWidth().height(64.dp),
+                onClick = { TimerEngine.stop(context) },
+            )
+            Spacer(Modifier.height(12.dp))
+            PillButton(
+                text = "Refaire cet exo",
+                container = Surface,
+                content = TextPrimary,
+                modifier = Modifier.fillMaxWidth().height(56.dp),
+                onClick = { WorkoutRunStore.redoLast(context) },
+            )
+        } else if (done) {
             PillButton(
                 text = "Recommencer",
                 container = Work,

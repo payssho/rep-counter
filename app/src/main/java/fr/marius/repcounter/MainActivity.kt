@@ -67,6 +67,8 @@ class MainActivity : ComponentActivity() {
         TimerEngine.ensureLoaded(this)
         PresetStore.ensureLoaded(this)
         AppSettings.ensureLoaded(this)
+        WorkoutStore.ensureLoaded(this)
+        WorkoutRunStore.ensureLoaded(this)
         SoftBeep.ensureLoaded(this)
         LiveNotifier.createChannels(this)
         setContent {
@@ -85,6 +87,7 @@ class MainActivity : ComponentActivity() {
 
 private enum class Tab(val label: String, val icon: Int) {
     TIMER("Minuteur", R.drawable.ic_tab_timer),
+    WORKOUTS("Séances", R.drawable.ic_tab_workout),
     PRESETS("Presets", R.drawable.ic_tab_list),
     SETTINGS("Réglages", R.drawable.ic_tab_settings),
 }
@@ -97,6 +100,10 @@ private fun App() {
     var tab by rememberSaveable { mutableIntStateOf(0) }
     var editing by remember { mutableStateOf<Preset?>(null) }
     var editingIsNew by remember { mutableStateOf(false) }
+    val workouts by WorkoutStore.workouts.collectAsState()
+    val run by WorkoutRunStore.run.collectAsState()
+    var editingWorkout by remember { mutableStateOf<Workout?>(null) }
+    var editingWorkoutIsNew by remember { mutableStateOf(false) }
 
     val notifPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
         TimerEngine.sync(context.applicationContext)
@@ -111,7 +118,17 @@ private fun App() {
 
     // Démarrer un preset referme l'éditeur.
     val timerVisible = state.status != Status.IDLE
-    LaunchedEffect(timerVisible) { if (timerVisible) editing = null }
+    LaunchedEffect(timerVisible) {
+        if (timerVisible) {
+            editing = null
+            editingWorkout = null
+        }
+    }
+    // Séance lancée, ou retour du minuteur pendant une séance : on revient sur son déroulé.
+    val runActive = run != null
+    LaunchedEffect(timerVisible, runActive) {
+        if (!timerVisible && runActive) tab = Tab.WORKOUTS.ordinal
+    }
 
     // Fond teinté selon la phase, en fondu (changement d'état, pas de mouvement).
     val tint by animateColorAsState(
@@ -152,6 +169,10 @@ private fun App() {
                     ) { t ->
                         when (Tab.entries[t]) {
                             Tab.TIMER -> QuickScreen()
+                            Tab.WORKOUTS -> WorkoutsScreen(onEdit = { w ->
+                                editingWorkoutIsNew = workouts.none { it.id == w.id }
+                                editingWorkout = w
+                            })
                             Tab.PRESETS -> PresetsScreen(onEdit = { p ->
                                 editingIsNew = presets.none { it.id == p.id }
                                 editing = p
@@ -198,6 +219,24 @@ private fun App() {
                 }
             }
         }
+
+        // Éditeur de séance : même feuille, même trajet.
+        val shownWorkout = remember { mutableStateOf<Workout?>(null) }
+        editingWorkout?.let { shownWorkout.value = it }
+        AnimatedVisibility(
+            visible = editingWorkout != null && !timerVisible,
+            enter = slideInVertically(tween(300, easing = EaseDrawer)) { it },
+            exit = slideOutVertically(tween(220, easing = EaseDrawer)) { it },
+        ) {
+            shownWorkout.value?.let { w ->
+                BackHandler(enabled = editingWorkout != null) { editingWorkout = null }
+                WorkoutEditor(
+                    initial = w,
+                    isNew = editingWorkoutIsNew,
+                    onClose = { editingWorkout = null },
+                )
+            }
+        }
     }
 }
 
@@ -231,21 +270,23 @@ private fun BottomBar(selected: Int, onSelect: (Int) -> Unit) {
                     tween(200, easing = EaseOut),
                     label = "tabColor",
                 )
-                Row(
+                // Quatre onglets : icône au-dessus du libellé, pour que tout tienne sur une ligne.
+                Column(
                     Modifier
                         .weight(1f)
                         .fillMaxHeight()
                         .pressable { onSelect(i) },
-                    horizontalArrangement = Arrangement.Center,
-                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.Center,
                 ) {
                     Icon(painterResource(t.icon), contentDescription = null, tint = color, modifier = Modifier.size(20.dp))
                     Text(
-                        "  " + t.label,
+                        t.label,
                         color = color,
-                        fontSize = 14.sp,
+                        fontSize = 12.sp,
                         maxLines = 1,
                         fontWeight = if (active) FontWeight.SemiBold else FontWeight.Medium,
+                        modifier = Modifier.padding(top = 2.dp),
                     )
                 }
             }
