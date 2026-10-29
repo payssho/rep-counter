@@ -161,6 +161,8 @@ fun TimerScreen(s: TimerState) {
     val header: @Composable () -> Unit = {
         Header(
             s, accentAnimated,
+            // En séance, la carte de l'exo porte son nom : l'en-tête rappelle la séance.
+            title = if (runExercise != null && runState != null) runState.name else s.config.name,
             volumeOpen = volumeOpen,
             onVolumeToggle = { volumeOpen = !volumeOpen },
             onVolumeBounds = { volumeBounds = it },
@@ -168,31 +170,20 @@ fun TimerScreen(s: TimerState) {
         )
 
     }
+    // Pendant une séance : l'exo a sa propre carte, hors de l'anneau (dessin, nom, muscles).
+    // L'anneau ne garde que la phase et le temps, lisibles d'un coup d'œil.
+    val exerciseCard: @Composable () -> Unit = {
+        if (runExercise != null) {
+            Spacer(Modifier.height(12.dp))
+            ExerciseStrip(runExercise, compact = landscape)
+        }
+    }
     val dialView: @Composable (Modifier) -> Unit = { m ->
         Box(m, contentAlignment = Alignment.Center) {
             Ring(fraction * refill.value, accentAnimated, landscape)
             // Seul le libellé de phase change en fondu ; le temps reste un seul texte
             // (avant, l'ancien et le nouveau chiffre se superposaient 120 ms).
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                // Pendant une séance : le logo de l'exo, en haut de l'anneau, couleur de la phase.
-                if (runExercise != null) {
-                    val art = exerciseArt[runExercise.id]
-                    if (art != null) {
-                        Icon(
-                            painterResource(art),
-                            contentDescription = runExercise.name,
-                            tint = TextPrimary,
-                            modifier = Modifier.size(if (landscape) 64.dp else 92.dp),
-                        )
-                    } else {
-                        androidx.compose.foundation.Image(
-                            painterResource(bodyFor(runExercise.id)),
-                            contentDescription = runExercise.name,
-                            modifier = Modifier.height(if (landscape) 64.dp else 92.dp),
-                        )
-                    }
-                    Spacer(Modifier.height(4.dp))
-                }
                 AnimatedContent(
                     targetState = phaseKey,
                     transitionSpec = {
@@ -314,6 +305,7 @@ fun TimerScreen(s: TimerState) {
             Spacer(Modifier.width(24.dp))
             Column(Modifier.weight(1f).fillMaxHeight()) {
                 header()
+                exerciseCard()
                 Spacer(Modifier.weight(1f))
                 controls()
             }
@@ -321,6 +313,7 @@ fun TimerScreen(s: TimerState) {
     } else {
         Column(touchWatcher.padding(horizontal = 24.dp, vertical = 16.dp)) {
             header()
+            exerciseCard()
             dialView(Modifier.weight(1f).fillMaxWidth())
             controls()
         }
@@ -364,6 +357,7 @@ private fun PlayPauseButton(paused: Boolean, accent: Color, onClick: () -> Unit)
 private fun Header(
     s: TimerState,
     accent: Color,
+    title: String,
     volumeOpen: Boolean,
     onVolumeToggle: () -> Unit,
     onVolumeBounds: (Rect) -> Unit,
@@ -384,7 +378,7 @@ private fun Header(
                     .alpha(titleAlpha)
             ) {
                 Text(
-                    c.name.ifBlank { "Minuteur" }.uppercase(),
+                    title.ifBlank { "Minuteur" }.uppercase(),
                     color = TextSecondary,
                     fontSize = 12.sp,
                     letterSpacing = 1.5.sp,
@@ -628,17 +622,60 @@ private fun HoldToStopButton(onTap: () -> Unit, onConfirm: () -> Unit) {
 /** Anneau : se vide au rythme du temps restant (mouvement constant → linéaire, image par image). */
 @Composable
 private fun Ring(fraction: Float, color: Color, landscape: Boolean) {
-    // Portrait : calé sur la largeur. Paysage : calé sur la hauteur, pour rester rond et entier.
-    val ringSize = if (landscape) Modifier.fillMaxHeight(0.94f).aspectRatio(1f, matchHeightConstraintsFirst = true)
-    else Modifier.fillMaxWidth(0.86f).aspectRatio(1f)
-    Canvas(ringSize) {
-        val stroke = 10.dp.toPx()
-        val inset = stroke / 2
-        val arcSize = Size(size.width - stroke, size.height - stroke)
-        drawArc(Surface, 0f, 360f, false, Offset(inset, inset), arcSize, style = Stroke(stroke))
-        drawArc(
-            color, -90f, 360f * fraction, false, Offset(inset, inset), arcSize,
-            style = Stroke(stroke, cap = StrokeCap.Round),
+    // Le plus grand cercle qui tient dans la place restante (largeur ou hauteur) : toujours
+    // rond, même quand la carte de l'exo prend de la hauteur au-dessus.
+    BoxWithConstraints(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+        val side = minOf(maxWidth * (if (landscape) 0.94f else 0.86f), maxHeight * 0.94f)
+        Canvas(Modifier.size(side)) {
+            val stroke = 10.dp.toPx()
+            val inset = stroke / 2
+            val arcSize = Size(size.width - stroke, size.height - stroke)
+            drawArc(Surface, 0f, 360f, false, Offset(inset, inset), arcSize, style = Stroke(stroke))
+            drawArc(
+                color, -90f, 360f * fraction, false, Offset(inset, inset), arcSize,
+                style = Stroke(stroke, cap = StrokeCap.Round),
+            )
+        }
+    }
+}
+
+/**
+ * Carte de l'exo en cours, sous l'en-tête : dessin sur la machine, nom en clair, schéma des
+ * muscles travaillés. Une seule ligne, rien ne se superpose au cadran.
+ */
+@Composable
+private fun ExerciseStrip(e: Exercise, compact: Boolean) {
+    val art = exerciseArt[e.id]
+    val h = if (compact) 56.dp else 72.dp
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(20.dp))
+            .background(Surface)
+            .padding(horizontal = 12.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        if (art != null) {
+            Icon(painterResource(art), contentDescription = null, tint = TextPrimary, modifier = Modifier.size(h))
+            Spacer(Modifier.width(12.dp))
+        }
+        Column(Modifier.weight(1f)) {
+            Text(
+                e.name,
+                color = TextPrimary,
+                fontSize = if (compact) 15.sp else 17.sp,
+                lineHeight = if (compact) 18.sp else 21.sp,
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Text(e.muscle.label, color = TextSecondary, fontSize = 13.sp)
+        }
+        Spacer(Modifier.width(8.dp))
+        androidx.compose.foundation.Image(
+            painterResource(bodyFor(e.id)),
+            contentDescription = "Muscles travaillés",
+            modifier = Modifier.height(h),
         )
     }
 }

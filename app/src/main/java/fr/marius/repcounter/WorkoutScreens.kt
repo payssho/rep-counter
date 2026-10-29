@@ -166,60 +166,55 @@ private fun WorkoutList(onEdit: (Workout) -> Unit) {
             }
         }
         items(workouts, key = { it.id }) { w ->
-            Box(
+            // Trois étages qui ne se chevauchent jamais : en haut le schéma de la séance et ▶,
+            // au milieu le dessin du premier exo, en bas le nom.
+            val art = w.items.firstNotNullOfOrNull { exerciseArt[it.exerciseId] }
+            Column(
                 Modifier
                     .fillMaxWidth()
-                    .aspectRatio(0.85f)
+                    .aspectRatio(0.75f)
                     .pressable { onEdit(w) }
                     .clip(RoundedCornerShape(28.dp))
-                    .background(Surface),
+                    .background(Surface)
+                    .padding(14.dp),
             ) {
-                // Dessin du premier exo qui en a un, et le logo de la séance dans sa couleur.
-                val art = w.items.firstNotNullOfOrNull { exerciseArt[it.exerciseId] }
-                Column(Modifier.fillMaxSize().padding(16.dp)) {
-                    Box(Modifier.fillMaxWidth().weight(1f)) {
-                        if (art != null) {
-                            Icon(
-                                painterResource(art),
-                                contentDescription = null,
-                                tint = TextPrimary.copy(alpha = 0.9f),
-                                modifier = Modifier.fillMaxSize().padding(start = 36.dp, top = 4.dp, end = 8.dp, bottom = 4.dp),
-                            )
-                        }
-                        Image(
-                            painterResource(muscleBody(w.logo)),
-                            contentDescription = w.logo?.label ?: "Corps entier",
-                            modifier = Modifier.height(if (art != null) 56.dp else 96.dp),
-                        )
-                    }
-                    Spacer(Modifier.height(8.dp))
-                    Text(
-                        w.name.ifBlank { "Sans nom" },
-                        color = TextPrimary,
-                        fontSize = 18.sp,
-                        lineHeight = 21.sp,
-                        fontWeight = FontWeight.Bold,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis,
+                Row(Modifier.fillMaxWidth().height(48.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Image(
+                        painterResource(muscleBody(w.logo)),
+                        contentDescription = w.logo?.label ?: "Corps entier",
+                        modifier = Modifier.height(48.dp),
                     )
-                    Text(
-                        if (w.items.size == 1) "1 exo" else "${w.items.size} exos",
-                        color = TextSecondary,
-                        fontSize = 13.sp,
-                        style = Tabular,
-                    )
-                }
-                if (w.items.isNotEmpty()) {
-                    Box(Modifier.align(Alignment.TopEnd).padding(10.dp)) {
+                    Spacer(Modifier.weight(1f))
+                    if (w.items.isNotEmpty()) {
                         CircleIconButton(
                             icon = R.drawable.ic_play,
                             container = Work,
                             content = Bg,
-                            size = 48,
+                            size = 44,
                             description = "Lancer la séance",
                         ) { WorkoutRunStore.start(context, w) }
                     }
                 }
+                Box(Modifier.fillMaxWidth().weight(1f).padding(vertical = 8.dp), contentAlignment = Alignment.Center) {
+                    if (art != null) {
+                        Icon(painterResource(art), contentDescription = null, tint = TextPrimary, modifier = Modifier.fillMaxSize())
+                    }
+                }
+                Text(
+                    w.name.ifBlank { "Sans nom" },
+                    color = TextPrimary,
+                    fontSize = 17.sp,
+                    lineHeight = 20.sp,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Text(
+                    if (w.items.size == 1) "1 exo" else "${w.items.size} exos",
+                    color = TextSecondary,
+                    fontSize = 13.sp,
+                    style = Tabular,
+                )
             }
         }
     }
@@ -872,48 +867,56 @@ private fun ExerciseTile(
     val shape = RoundedCornerShape(20.dp)
     val bg by animateColorAsState(if (selected) SurfaceHigh else Surface, tween(150, easing = EaseOut), label = "tileBg")
     val border by animateColorAsState(if (selected) Work else Color.Transparent, tween(150, easing = EaseOut), label = "tileBorder")
-    Box(
+    Column(
         modifier
-            .aspectRatio(0.72f)
+            .aspectRatio(0.64f)
             .alpha(if (dimmed) 0.45f else 1f)
             .then(if (onClick != null) Modifier.pressable(onClick) else Modifier)
             .clip(shape)
             .background(bg)
-            .border(2.dp, border, shape),
+            .border(2.dp, border, shape)
+            .padding(start = 8.dp, end = 4.dp, top = 4.dp, bottom = 12.dp),
     ) {
-        Column(Modifier.fillMaxSize().padding(start = 10.dp, end = 10.dp, top = 14.dp, bottom = 12.dp)) {
-            // Le dessin de l'exo sur sa machine ; sans dessin, le logo du muscle en grand.
-            Box(Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) {
-                if (art != null) {
-                    Icon(painterResource(art), contentDescription = null, tint = TextPrimary, modifier = Modifier.fillMaxSize())
-                } else {
-                    Image(painterResource(body), contentDescription = muscle?.label, modifier = Modifier.fillMaxSize(0.92f))
-                }
+        // Bandeau du haut : petit schéma des muscles à gauche, bouton (⇄ ou ✓) à droite.
+        // Rien n'est posé par-dessus le dessin.
+        Row(Modifier.fillMaxWidth().height(40.dp), verticalAlignment = Alignment.CenterVertically) {
+            if (art != null) {
+                Image(painterResource(body), contentDescription = muscle?.label, modifier = Modifier.height(36.dp))
             }
-            Spacer(Modifier.height(6.dp))
+            Spacer(Modifier.weight(1f))
+            corner?.invoke()
+        }
+        // Le dessin de l'exo sur sa machine ; sans dessin, le schéma du corps en grand.
+        Box(Modifier.fillMaxWidth().weight(1f).padding(end = 4.dp), contentAlignment = Alignment.Center) {
+            if (art != null) {
+                Icon(painterResource(art), contentDescription = null, tint = TextPrimary, modifier = Modifier.fillMaxSize())
+            } else {
+                Image(painterResource(body), contentDescription = muscle?.label, modifier = Modifier.fillMaxSize(0.92f))
+            }
+        }
+        Spacer(Modifier.height(6.dp))
+        Text(
+            name,
+            color = TextPrimary,
+            fontSize = 13.sp,
+            lineHeight = 16.sp,
+            fontWeight = FontWeight.SemiBold,
+            minLines = 2,
+            maxLines = 3,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.padding(start = 2.dp, end = 4.dp),
+        )
+        if (footer != null) {
             Text(
-                name,
-                color = TextPrimary,
-                fontSize = 13.sp,
-                lineHeight = 16.sp,
-                fontWeight = FontWeight.SemiBold,
-                minLines = 2,
-                maxLines = 3,
+                footer,
+                color = Work,
+                fontSize = 11.sp,
+                fontWeight = FontWeight.Medium,
+                maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
-            )
-            if (footer != null) {
-                Text(footer, color = Work, fontSize = 11.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            }
-        }
-        // Petit schéma du corps : les muscles travaillés en rouge.
-        if (art != null) {
-            Image(
-                painterResource(body),
-                contentDescription = muscle?.label,
-                modifier = Modifier.align(Alignment.TopStart).padding(6.dp).height(40.dp),
+                modifier = Modifier.padding(start = 2.dp, end = 4.dp),
             )
         }
-        if (corner != null) Box(Modifier.align(Alignment.TopEnd)) { corner() }
     }
 }
 
@@ -923,7 +926,7 @@ private fun AddTile(modifier: Modifier, onClick: () -> Unit) {
     val shape = RoundedCornerShape(20.dp)
     Box(
         modifier
-            .aspectRatio(0.72f)
+            .aspectRatio(0.64f)
             .pressable(onClick)
             .clip(shape)
             .border(2.dp, SurfaceHigh, shape),
@@ -939,10 +942,10 @@ private fun AddTile(modifier: Modifier, onClick: () -> Unit) {
     }
 }
 
-/** Petit ⇄ en haut de la tuile : rond de 26 dp, zone touchable de 44 dp. */
+/** Petit ⇄ en haut de la tuile : rond de 28 dp, zone touchable de 40 dp. */
 @Composable
 private fun SwapButton(onClick: () -> Unit) {
-    Box(Modifier.size(44.dp).pressable(onClick), contentAlignment = Alignment.Center) {
+    Box(Modifier.size(40.dp).pressable(onClick), contentAlignment = Alignment.Center) {
         Box(Modifier.size(28.dp).clip(CircleShape).background(SurfaceHigh), contentAlignment = Alignment.Center) {
             Icon(painterResource(R.drawable.ic_swap), contentDescription = "Machine prise, remplacer", tint = Prep, modifier = Modifier.size(16.dp))
         }
