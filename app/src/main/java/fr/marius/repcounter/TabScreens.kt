@@ -155,6 +155,7 @@ fun openLiveSettings(context: android.content.Context, samsung: Boolean) {
 fun PresetsScreen(onEdit: (Preset) -> Unit) {
     val context = LocalContext.current
     val presets by PresetStore.presets.collectAsState()
+    val defaultId by PresetStore.defaultId.collectAsState()
 
     // Une colonne en portrait, deux (ou plus) côte à côte en paysage.
     LazyVerticalGrid(
@@ -195,6 +196,9 @@ fun PresetsScreen(onEdit: (Preset) -> Unit) {
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Column(Modifier.weight(1f)) {
+                    if (preset.id == defaultId) {
+                        Text("DÉFAUT DES SÉANCES", color = Work, fontSize = 11.sp, letterSpacing = 1.5.sp, fontWeight = FontWeight.SemiBold)
+                    }
                     Text(
                         preset.config.name.ifBlank { "Sans nom" },
                         color = TextPrimary,
@@ -223,6 +227,7 @@ fun PresetsScreen(onEdit: (Preset) -> Unit) {
 fun PresetEditor(initial: Preset, isNew: Boolean, onClose: () -> Unit) {
     val context = LocalContext.current
     var c by remember(initial.id) { mutableStateOf(initial.config) }
+    var isDefault by remember(initial.id) { mutableStateOf(PresetStore.defaultId.value == initial.id) }
 
     val head: @Composable () -> Unit = {
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -236,6 +241,8 @@ fun PresetEditor(initial: Preset, isNew: Boolean, onClose: () -> Unit) {
                 modifier = Modifier
                     .pressable {
                         PresetStore.upsert(context, initial.copy(config = c.copy(name = c.name.trim())))
+                        if (isDefault) PresetStore.setDefault(context, initial.id)
+                        else if (PresetStore.defaultId.value == initial.id) PresetStore.setDefault(context, null)
                         onClose()
                     }
                     .clip(RoundedCornerShape(50))
@@ -310,6 +317,8 @@ fun PresetEditor(initial: Preset, isNew: Boolean, onClose: () -> Unit) {
             onChange = { c = c.copy(transitionSec = it) },
             defaultSec = 60,
         )
+        Spacer(Modifier.height(12.dp))
+        DefaultForSessions(isDefault) { isDefault = !isDefault }
     }
     val deleteBlock: @Composable () -> Unit = {
         if (!isNew) {
@@ -439,6 +448,32 @@ private fun OptionalStep(
                 },
             )
             Spacer(Modifier.height(12.dp))
+        }
+    }
+}
+
+/** « Chrono par défaut des séances » : coché, les exos sans preset choisi prennent ce chrono. */
+@Composable
+private fun DefaultForSessions(checked: Boolean, onToggle: () -> Unit) {
+    val circle by androidx.compose.animation.animateColorAsState(
+        if (checked) Work else SurfaceHigh, tween(150, easing = EaseOut), label = "default",
+    )
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .pressable(onToggle)
+            .clip(RoundedCornerShape(24.dp))
+            .background(Surface)
+            .padding(horizontal = 16.dp, vertical = 14.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(Modifier.weight(1f)) {
+            Text("Chrono par défaut des séances", color = TextPrimary, fontSize = 16.sp, fontWeight = FontWeight.Medium)
+            Text("Pour les exos à qui tu n'as pas choisi de preset", color = TextSecondary, fontSize = 13.sp)
+        }
+        Spacer(Modifier.width(12.dp))
+        Box(Modifier.size(28.dp).clip(CircleShape).background(circle), contentAlignment = Alignment.Center) {
+            if (checked) Icon(painterResource(R.drawable.ic_check), contentDescription = null, tint = Bg, modifier = Modifier.size(18.dp))
         }
     }
 }

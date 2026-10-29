@@ -108,10 +108,12 @@ fun TimerScreen(s: TimerState) {
 
     val done = s.status == Status.DONE
     val paused = s.status == Status.PAUSED
-    // Chrono terminé qui faisait partie de la séance en cours (pas un minuteur lancé à côté).
-    val run = WorkoutRunStore.run.collectAsState().value?.takeIf { r ->
-        r.done.lastOrNull()?.let { WorkoutStore.exercise(it.exerciseId)?.name } == s.config.name
-    }
+    // Exo de la séance en cours affiché par ce chrono (pas un minuteur lancé à côté) :
+    // celui en cours, ou celui qui vient de se terminer.
+    val runState = WorkoutRunStore.run.collectAsState().value
+    val runExercise = runState?.let { r -> (r.current ?: r.done.lastOrNull())?.let { WorkoutStore.exercise(it.exerciseId) } }
+        ?.takeIf { it.name == s.config.name }
+    val run = runState?.takeIf { done && runExercise != null && it.current == null }
     val accent = if (done) TextPrimary else phaseColor(s.phase)
     val accentAnimated by animateColorAsState(accent, tween(300, easing = EaseOut), label = "accent")
     val remaining = s.remainingMs(now)
@@ -172,6 +174,16 @@ fun TimerScreen(s: TimerState) {
             // Seul le libellé de phase change en fondu ; le temps reste un seul texte
             // (avant, l'ancien et le nouveau chiffre se superposaient 120 ms).
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                // Pendant une séance : le logo de l'exo, en haut de l'anneau, couleur de la phase.
+                if (runExercise != null) {
+                    Icon(
+                        painterResource(muscleIcon(runExercise.muscle)),
+                        contentDescription = runExercise.muscle.label,
+                        tint = accentAnimated,
+                        modifier = Modifier.size(if (landscape) 48.dp else 64.dp),
+                    )
+                    Spacer(Modifier.height(4.dp))
+                }
                 AnimatedContent(
                     targetState = phaseKey,
                     transitionSpec = {

@@ -10,108 +10,108 @@ import java.util.UUID
 // ---------------------------------------------------------------- Exercices
 
 enum class Muscle(val label: String) {
-    PECS("Pecs"), DOS("Dos"), EPAULES("Épaules"), BRAS("Bras"),
-    JAMBES("Jambes"), ABDOS("Abdos"), CARDIO("Cardio"),
+    PECS("Pecs"), DOS("Dos"), EPAULES("Épaules"), BICEPS("Biceps"), TRICEPS("Triceps"),
+    JAMBES("Jambes"), ABDOS("Abdos"), CARDIO("Cardio");
+
+    companion object {
+        /** « BRAS » (première V2) est devenu Biceps. */
+        fun parse(name: String?): Muscle =
+            if (name == "BRAS") BICEPS else entries.firstOrNull { it.name == name } ?: PECS
+    }
 }
 
 /**
- * Un exercice de la bibliothèque. [defaultConfig] sert de chrono quand la séance ne lui
- * associe aucun preset. [alternatives] : remplaçants proposés quand la machine est prise.
+ * Un exercice de la bibliothèque : un nom et un muscle (son logo), sans temps. Le chrono vient
+ * des presets (le chrono par défaut des séances, ou un autre choisi dans la séance).
+ * [alternatives] : remplaçants proposés quand la machine est prise.
  */
 data class Exercise(
     val id: String,
     val name: String,
     val muscle: Muscle,
-    val defaultConfig: TimerConfig,
     val alternatives: List<String> = emptyList(),
     val custom: Boolean = false,
 )
 
 /** Exercices et machines qu'on trouve dans une salle classique (Basic-Fit, Fitness Park…). */
 object ExerciseLibrary {
-    private val muscu = TimerConfig(sets = 4, workSec = 45, restSec = 90)
-    private val lourd = TimerConfig(sets = 4, workSec = 40, restSec = 120)
-    private val leger = TimerConfig(sets = 3, workSec = 40, restSec = 60)
-    private val gainage = TimerConfig(sets = 3, workSec = 45, restSec = 30)
-    private val cardio = TimerConfig(sets = 1, workSec = 10 * 60, restSec = 0)
-
-    private fun ex(id: String, name: String, m: Muscle, c: TimerConfig, vararg alt: String) =
-        Exercise(id, name, m, c, alt.toList())
+    private fun ex(id: String, name: String, m: Muscle, vararg alt: String) =
+        Exercise(id, name, m, alt.toList())
 
     val builtIn: List<Exercise> = listOf(
         // Pecs
-        ex("dc_barre", "Développé couché barre", Muscle.PECS, lourd, "dc_machine", "dc_halteres", "pompes"),
-        ex("dc_machine", "Développé couché machine", Muscle.PECS, muscu, "dc_barre", "dc_halteres", "pompes"),
-        ex("dc_halteres", "Développé couché haltères", Muscle.PECS, muscu, "dc_barre", "dc_machine"),
-        ex("di_halteres", "Développé incliné haltères", Muscle.PECS, muscu, "di_machine", "dc_halteres"),
-        ex("di_machine", "Développé incliné machine", Muscle.PECS, muscu, "di_halteres", "dc_machine"),
-        ex("pec_deck", "Pec deck (butterfly)", Muscle.PECS, leger, "ecarte_poulie", "ecarte_halteres"),
-        ex("ecarte_poulie", "Écarté à la poulie", Muscle.PECS, leger, "pec_deck", "ecarte_halteres"),
-        ex("ecarte_halteres", "Écarté haltères", Muscle.PECS, leger, "pec_deck", "ecarte_poulie"),
-        ex("pompes", "Pompes", Muscle.PECS, leger, "dc_machine", "dips"),
-        ex("dips", "Dips", Muscle.PECS, muscu, "pompes", "ext_triceps_poulie"),
+        ex("dc_barre", "Développé couché barre", Muscle.PECS, "dc_machine", "dc_halteres", "pompes"),
+        ex("dc_machine", "Développé couché machine", Muscle.PECS, "dc_barre", "dc_halteres", "pompes"),
+        ex("dc_halteres", "Développé couché haltères", Muscle.PECS, "dc_barre", "dc_machine"),
+        ex("di_halteres", "Développé incliné haltères", Muscle.PECS, "di_machine", "dc_halteres"),
+        ex("di_machine", "Développé incliné machine", Muscle.PECS, "di_halteres", "dc_machine"),
+        ex("pec_deck", "Pec deck (butterfly)", Muscle.PECS, "ecarte_poulie", "ecarte_halteres"),
+        ex("ecarte_poulie", "Écarté à la poulie", Muscle.PECS, "pec_deck", "ecarte_halteres"),
+        ex("ecarte_halteres", "Écarté haltères", Muscle.PECS, "pec_deck", "ecarte_poulie"),
+        ex("pompes", "Pompes", Muscle.PECS, "dc_machine", "dips"),
+        ex("dips", "Dips", Muscle.PECS, "pompes", "ext_triceps_poulie"),
         // Dos
-        ex("tirage_vertical", "Tirage vertical (lat pulldown)", Muscle.DOS, muscu, "tractions", "tirage_vertical_machine"),
-        ex("tirage_vertical_machine", "Tirage vertical machine", Muscle.DOS, muscu, "tirage_vertical", "tractions"),
-        ex("tractions", "Tractions (ou assistées)", Muscle.DOS, muscu, "tirage_vertical", "tirage_vertical_machine"),
-        ex("tirage_horizontal", "Tirage horizontal (rowing assis)", Muscle.DOS, muscu, "rowing_machine", "rowing_haltere"),
-        ex("rowing_machine", "Rowing machine", Muscle.DOS, muscu, "tirage_horizontal", "rowing_haltere"),
-        ex("rowing_haltere", "Rowing haltère", Muscle.DOS, muscu, "tirage_horizontal", "rowing_machine"),
-        ex("souleve_terre", "Soulevé de terre", Muscle.DOS, lourd, "lombaires", "rowing_haltere"),
-        ex("lombaires", "Extensions lombaires", Muscle.DOS, leger, "souleve_terre"),
+        ex("tirage_vertical", "Tirage vertical (lat pulldown)", Muscle.DOS, "tractions", "tirage_vertical_machine"),
+        ex("tirage_vertical_machine", "Tirage vertical machine", Muscle.DOS, "tirage_vertical", "tractions"),
+        ex("tractions", "Tractions (ou assistées)", Muscle.DOS, "tirage_vertical", "tirage_vertical_machine"),
+        ex("tirage_horizontal", "Tirage horizontal (rowing assis)", Muscle.DOS, "rowing_machine", "rowing_haltere"),
+        ex("rowing_machine", "Rowing machine", Muscle.DOS, "tirage_horizontal", "rowing_haltere"),
+        ex("rowing_haltere", "Rowing haltère", Muscle.DOS, "tirage_horizontal", "rowing_machine"),
+        ex("souleve_terre", "Soulevé de terre", Muscle.DOS, "lombaires", "rowing_haltere"),
+        ex("lombaires", "Extensions lombaires", Muscle.DOS, "souleve_terre"),
         // Épaules
-        ex("dev_epaules_machine", "Développé épaules machine", Muscle.EPAULES, muscu, "dev_militaire", "dev_epaules_halteres"),
-        ex("dev_militaire", "Développé militaire barre", Muscle.EPAULES, lourd, "dev_epaules_machine", "dev_epaules_halteres"),
-        ex("dev_epaules_halteres", "Développé épaules haltères", Muscle.EPAULES, muscu, "dev_epaules_machine", "dev_militaire"),
-        ex("elev_laterales", "Élévations latérales", Muscle.EPAULES, leger, "elev_laterales_poulie", "elev_laterales_machine"),
-        ex("elev_laterales_poulie", "Élévations latérales poulie", Muscle.EPAULES, leger, "elev_laterales", "elev_laterales_machine"),
-        ex("elev_laterales_machine", "Élévations latérales machine", Muscle.EPAULES, leger, "elev_laterales", "elev_laterales_poulie"),
-        ex("oiseau", "Oiseau (reverse pec deck)", Muscle.EPAULES, leger, "face_pull"),
-        ex("face_pull", "Face pull poulie", Muscle.EPAULES, leger, "oiseau"),
+        ex("dev_epaules_machine", "Développé épaules machine", Muscle.EPAULES, "dev_militaire", "dev_epaules_halteres"),
+        ex("dev_militaire", "Développé militaire barre", Muscle.EPAULES, "dev_epaules_machine", "dev_epaules_halteres"),
+        ex("dev_epaules_halteres", "Développé épaules haltères", Muscle.EPAULES, "dev_epaules_machine", "dev_militaire"),
+        ex("elev_laterales", "Élévations latérales", Muscle.EPAULES, "elev_laterales_poulie", "elev_laterales_machine"),
+        ex("elev_laterales_poulie", "Élévations latérales poulie", Muscle.EPAULES, "elev_laterales", "elev_laterales_machine"),
+        ex("elev_laterales_machine", "Élévations latérales machine", Muscle.EPAULES, "elev_laterales", "elev_laterales_poulie"),
+        ex("oiseau", "Oiseau (reverse pec deck)", Muscle.EPAULES, "face_pull"),
+        ex("face_pull", "Face pull poulie", Muscle.EPAULES, "oiseau"),
         // Bras
-        ex("curl_halteres", "Curl haltères", Muscle.BRAS, leger, "curl_barre", "curl_poulie", "curl_machine"),
-        ex("curl_barre", "Curl barre", Muscle.BRAS, leger, "curl_halteres", "curl_poulie"),
-        ex("curl_poulie", "Curl poulie", Muscle.BRAS, leger, "curl_halteres", "curl_machine"),
-        ex("curl_machine", "Curl pupitre machine", Muscle.BRAS, leger, "curl_halteres", "curl_poulie"),
-        ex("ext_triceps_poulie", "Extension triceps poulie", Muscle.BRAS, leger, "barre_front", "ext_triceps_machine", "dips"),
-        ex("barre_front", "Barre au front", Muscle.BRAS, leger, "ext_triceps_poulie", "ext_triceps_machine"),
-        ex("ext_triceps_machine", "Extension triceps machine", Muscle.BRAS, leger, "ext_triceps_poulie", "barre_front"),
+        ex("curl_halteres", "Curl haltères", Muscle.BICEPS, "curl_barre", "curl_poulie", "curl_machine"),
+        ex("curl_barre", "Curl barre", Muscle.BICEPS, "curl_halteres", "curl_poulie"),
+        ex("curl_poulie", "Curl poulie", Muscle.BICEPS, "curl_halteres", "curl_machine"),
+        ex("curl_machine", "Curl pupitre machine", Muscle.BICEPS, "curl_halteres", "curl_poulie"),
+        ex("ext_triceps_poulie", "Extension triceps poulie", Muscle.TRICEPS, "barre_front", "ext_triceps_machine", "dips"),
+        ex("barre_front", "Barre au front", Muscle.TRICEPS, "ext_triceps_poulie", "ext_triceps_machine"),
+        ex("ext_triceps_machine", "Extension triceps machine", Muscle.TRICEPS, "ext_triceps_poulie", "barre_front"),
         // Jambes
-        ex("squat", "Squat barre", Muscle.JAMBES, lourd, "squat_smith", "presse", "hack_squat"),
-        ex("squat_smith", "Squat smith machine", Muscle.JAMBES, lourd, "squat", "presse", "hack_squat"),
-        ex("presse", "Presse à cuisses", Muscle.JAMBES, lourd, "hack_squat", "squat_smith", "squat"),
-        ex("hack_squat", "Hack squat", Muscle.JAMBES, lourd, "presse", "squat_smith"),
-        ex("leg_extension", "Leg extension", Muscle.JAMBES, leger, "fentes"),
-        ex("leg_curl", "Leg curl", Muscle.JAMBES, leger, "leg_curl_assis", "souleve_jambes_tendues"),
-        ex("leg_curl_assis", "Leg curl assis", Muscle.JAMBES, leger, "leg_curl", "souleve_jambes_tendues"),
-        ex("souleve_jambes_tendues", "Soulevé jambes tendues", Muscle.JAMBES, muscu, "leg_curl", "leg_curl_assis"),
-        ex("fentes", "Fentes haltères", Muscle.JAMBES, muscu, "leg_extension", "presse"),
-        ex("hip_thrust", "Hip thrust", Muscle.JAMBES, muscu, "abducteurs", "fentes"),
-        ex("abducteurs", "Abducteurs machine", Muscle.JAMBES, leger, "hip_thrust"),
-        ex("adducteurs", "Adducteurs machine", Muscle.JAMBES, leger, "fentes"),
-        ex("mollets", "Mollets machine", Muscle.JAMBES, leger, "mollets_presse"),
-        ex("mollets_presse", "Mollets à la presse", Muscle.JAMBES, leger, "mollets"),
+        ex("squat", "Squat barre", Muscle.JAMBES, "squat_smith", "presse", "hack_squat"),
+        ex("squat_smith", "Squat smith machine", Muscle.JAMBES, "squat", "presse", "hack_squat"),
+        ex("presse", "Presse à cuisses", Muscle.JAMBES, "hack_squat", "squat_smith", "squat"),
+        ex("hack_squat", "Hack squat", Muscle.JAMBES, "presse", "squat_smith"),
+        ex("leg_extension", "Leg extension", Muscle.JAMBES, "fentes"),
+        ex("leg_curl", "Leg curl", Muscle.JAMBES, "leg_curl_assis", "souleve_jambes_tendues"),
+        ex("leg_curl_assis", "Leg curl assis", Muscle.JAMBES, "leg_curl", "souleve_jambes_tendues"),
+        ex("souleve_jambes_tendues", "Soulevé jambes tendues", Muscle.JAMBES, "leg_curl", "leg_curl_assis"),
+        ex("fentes", "Fentes haltères", Muscle.JAMBES, "leg_extension", "presse"),
+        ex("hip_thrust", "Hip thrust", Muscle.JAMBES, "abducteurs", "fentes"),
+        ex("abducteurs", "Abducteurs machine", Muscle.JAMBES, "hip_thrust"),
+        ex("adducteurs", "Adducteurs machine", Muscle.JAMBES, "fentes"),
+        ex("mollets", "Mollets machine", Muscle.JAMBES, "mollets_presse"),
+        ex("mollets_presse", "Mollets à la presse", Muscle.JAMBES, "mollets"),
         // Abdos
-        ex("crunch_machine", "Crunch machine", Muscle.ABDOS, leger, "crunch_sol", "crunch_poulie"),
-        ex("crunch_poulie", "Crunch à la poulie", Muscle.ABDOS, leger, "crunch_machine", "crunch_sol"),
-        ex("crunch_sol", "Crunch au sol", Muscle.ABDOS, leger, "crunch_machine", "releve_jambes"),
-        ex("releve_jambes", "Relevé de jambes", Muscle.ABDOS, leger, "crunch_sol", "gainage"),
-        ex("gainage", "Gainage (planche)", Muscle.ABDOS, gainage, "gainage_lateral", "releve_jambes"),
-        ex("gainage_lateral", "Gainage latéral", Muscle.ABDOS, gainage, "gainage"),
+        ex("crunch_machine", "Crunch machine", Muscle.ABDOS, "crunch_sol", "crunch_poulie"),
+        ex("crunch_poulie", "Crunch à la poulie", Muscle.ABDOS, "crunch_machine", "crunch_sol"),
+        ex("crunch_sol", "Crunch au sol", Muscle.ABDOS, "crunch_machine", "releve_jambes"),
+        ex("releve_jambes", "Relevé de jambes", Muscle.ABDOS, "crunch_sol", "gainage"),
+        ex("gainage", "Gainage (planche)", Muscle.ABDOS, "gainage_lateral", "releve_jambes"),
+        ex("gainage_lateral", "Gainage latéral", Muscle.ABDOS, "gainage"),
         // Cardio
-        ex("tapis", "Tapis de course", Muscle.CARDIO, cardio, "velo", "elliptique", "rameur"),
-        ex("velo", "Vélo", Muscle.CARDIO, cardio, "tapis", "elliptique", "rameur"),
-        ex("elliptique", "Vélo elliptique", Muscle.CARDIO, cardio, "tapis", "velo", "rameur"),
-        ex("rameur", "Rameur", Muscle.CARDIO, cardio, "tapis", "velo", "elliptique"),
-        ex("escalier", "Stairmaster (escalier)", Muscle.CARDIO, cardio, "tapis", "elliptique"),
+        ex("tapis", "Tapis de course", Muscle.CARDIO, "velo", "elliptique", "rameur"),
+        ex("velo", "Vélo", Muscle.CARDIO, "tapis", "elliptique", "rameur"),
+        ex("elliptique", "Vélo elliptique", Muscle.CARDIO, "tapis", "velo", "rameur"),
+        ex("rameur", "Rameur", Muscle.CARDIO, "tapis", "velo", "elliptique"),
+        ex("escalier", "Stairmaster (escalier)", Muscle.CARDIO, "tapis", "elliptique"),
     )
 
     /** Séances toutes prêtes, copiées dans la liste de l'utilisateur au premier lancement. */
     fun defaultWorkouts(): List<Workout> = listOf(
-        Workout(name = "Pecs · Triceps", items = items("dc_barre", "di_halteres", "pec_deck", "dips", "ext_triceps_poulie")),
-        Workout(name = "Dos · Biceps", items = items("tirage_vertical", "tirage_horizontal", "rowing_haltere", "curl_halteres", "curl_poulie")),
-        Workout(name = "Jambes", items = items("squat", "presse", "leg_extension", "leg_curl", "mollets")),
-        Workout(name = "Épaules · Abdos", items = items("dev_epaules_machine", "elev_laterales", "oiseau", "crunch_machine", "gainage")),
+        Workout(name = "Pecs · Triceps", logo = Muscle.PECS, items = items("dc_barre", "di_halteres", "pec_deck", "dips", "ext_triceps_poulie")),
+        Workout(name = "Dos · Biceps", logo = Muscle.DOS, items = items("tirage_vertical", "tirage_horizontal", "rowing_haltere", "curl_halteres", "curl_poulie")),
+        Workout(name = "Jambes", logo = Muscle.JAMBES, items = items("squat", "presse", "leg_extension", "leg_curl", "mollets")),
+        Workout(name = "Épaules · Abdos", logo = Muscle.EPAULES, items = items("dev_epaules_machine", "elev_laterales", "oiseau", "crunch_machine", "gainage")),
         Workout(name = "Full body", items = items("presse", "dc_machine", "tirage_vertical", "dev_epaules_machine", "gainage", "velo")),
     )
 
@@ -126,9 +126,11 @@ data class WorkoutItem(
     val presetId: String? = null,
 )
 
+/** [logo] : muscle affiché sur la carte de la séance ; null = corps entier. */
 data class Workout(
     val id: String = UUID.randomUUID().toString(),
     val name: String = "",
+    val logo: Muscle? = null,
     val items: List<WorkoutItem> = emptyList(),
 )
 
@@ -146,12 +148,12 @@ object WorkoutStore {
     fun ensureLoaded(context: Context) {
         if (loaded) return
         val p = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-        _workouts.value = p.getString("workouts", null)
-            ?.let { runCatching { parseWorkouts(it) }.getOrNull() }
-            ?: ExerciseLibrary.defaultWorkouts()
         _customExercises.value = p.getString("exercises", null)
             ?.let { runCatching { parseExercises(it) }.getOrNull() }
             ?: emptyList()
+        _workouts.value = p.getString("workouts", null)
+            ?.let { runCatching { parseWorkouts(it) }.getOrNull() }
+            ?: ExerciseLibrary.defaultWorkouts()
         loaded = true
     }
 
@@ -171,11 +173,11 @@ object WorkoutStore {
         return curated + sameMuscle
     }
 
-    /** Chrono d'un exo dans une séance : son preset s'il en a un, sinon le chrono par défaut. */
+    /** Chrono d'un exo dans une séance : son preset s'il en a un, sinon le chrono par défaut des séances. */
     fun configFor(item: WorkoutItem): TimerConfig {
         val e = exercise(item.exerciseId)
         val preset = item.presetId?.let { id -> PresetStore.presets.value.firstOrNull { it.id == id } }
-        val base = preset?.config ?: e?.defaultConfig ?: TimerConfig()
+        val base = preset?.config ?: PresetStore.sessionDefault()
         return base.copy(name = e?.name ?: base.name)
     }
 
@@ -200,7 +202,6 @@ object WorkoutStore {
             id = "custom_" + UUID.randomUUID().toString().take(8),
             name = name.trim(),
             muscle = muscle,
-            defaultConfig = TimerConfig(sets = 4, workSec = 45, restSec = 90),
             custom = true,
         )
         _customExercises.value = _customExercises.value + e
@@ -213,13 +214,12 @@ object WorkoutStore {
         _workouts.value.forEach { w ->
             val items = JSONArray()
             w.items.forEach { items.put(JSONObject().put("ex", it.exerciseId).put("preset", it.presetId ?: "")) }
-            workouts.put(JSONObject().put("id", w.id).put("name", w.name).put("items", items))
+            workouts.put(JSONObject().put("id", w.id).put("name", w.name).put("logo", w.logo?.name ?: "").put("items", items))
         }
         val exercises = JSONArray()
         _customExercises.value.forEach { e ->
             exercises.put(
                 JSONObject().put("id", e.id).put("name", e.name).put("muscle", e.muscle.name)
-                    .put("config", e.defaultConfig.toJson())
             )
         }
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
@@ -240,8 +240,18 @@ object WorkoutStore {
                     val it = items.getJSONObject(j)
                     WorkoutItem(it.getString("ex"), it.optString("preset").ifBlank { null })
                 },
-            )
+            ).let { w ->
+                // Séances enregistrées avant les logos : celui du muscle le plus présent.
+                if (o.has("logo")) w.copy(logo = o.optString("logo").ifBlank { null }?.let { Muscle.parse(it) })
+                else w.copy(logo = guessLogo(w.items))
+            }
         }
+    }
+
+    private fun guessLogo(items: List<WorkoutItem>): Muscle? {
+        val counts = items.mapNotNull { exercise(it.exerciseId)?.muscle }.groupingBy { it }.eachCount()
+        val top = counts.maxByOrNull { it.value } ?: return null
+        return if (top.value >= 2) top.key else null
     }
 
     private fun parseExercises(raw: String): List<Exercise> {
@@ -251,8 +261,7 @@ object WorkoutStore {
             Exercise(
                 id = o.getString("id"),
                 name = o.getString("name"),
-                muscle = runCatching { Muscle.valueOf(o.getString("muscle")) }.getOrDefault(Muscle.PECS),
-                defaultConfig = TimerConfig.fromJson(o.getJSONObject("config")),
+                muscle = Muscle.parse(o.optString("muscle")),
                 custom = true,
             )
         }

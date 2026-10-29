@@ -14,20 +14,27 @@ import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
@@ -52,9 +59,12 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.painterResource
@@ -63,9 +73,23 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.delay
+
+/** Logo d'un muscle (null = corps entier). Silhouette en transparence, le muscle en plein. */
+fun muscleIcon(m: Muscle?): Int = when (m) {
+    Muscle.PECS -> R.drawable.ic_m_pecs
+    Muscle.DOS -> R.drawable.ic_m_dos
+    Muscle.EPAULES -> R.drawable.ic_m_epaules
+    Muscle.BICEPS -> R.drawable.ic_m_biceps
+    Muscle.TRICEPS -> R.drawable.ic_m_triceps
+    Muscle.JAMBES -> R.drawable.ic_m_jambes
+    Muscle.ABDOS -> R.drawable.ic_m_abdos
+    Muscle.CARDIO -> R.drawable.ic_m_cardio
+    null -> R.drawable.ic_m_full
+}
 
 // ---------------------------------------------------------------- Onglet Séances
 
@@ -82,15 +106,17 @@ fun WorkoutsScreen(onEdit: (Workout) -> Unit) {
     }
 }
 
+/**
+ * Séances en grandes cartes carrées avec leur logo : rien à voir avec la liste des presets
+ * (lignes de texte et de temps), on ne les confond plus.
+ */
 @Composable
 private fun WorkoutList(onEdit: (Workout) -> Unit) {
     val context = LocalContext.current
     val workouts by WorkoutStore.workouts.collectAsState()
-    // Recalcule les résumés si un preset associé change.
-    @Suppress("UNUSED_VARIABLE") val presets by PresetStore.presets.collectAsState()
 
     LazyVerticalGrid(
-        columns = GridCells.Adaptive(minSize = 280.dp),
+        columns = GridCells.Adaptive(minSize = 150.dp),
         contentPadding = PaddingValues(24.dp, 16.dp, 24.dp, 24.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
         horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -117,62 +143,52 @@ private fun WorkoutList(onEdit: (Workout) -> Unit) {
             }
         }
         items(workouts, key = { it.id }) { w ->
-            Row(
+            Box(
                 Modifier
                     .fillMaxWidth()
+                    .aspectRatio(0.9f)
                     .pressable { onEdit(w) }
-                    .clip(RoundedCornerShape(24.dp))
-                    .background(Surface)
-                    .padding(start = 20.dp, end = 12.dp, top = 16.dp, bottom = 16.dp),
-                verticalAlignment = Alignment.CenterVertically,
+                    .clip(RoundedCornerShape(28.dp))
+                    .background(Surface),
             ) {
-                Column(Modifier.weight(1f)) {
+                Column(Modifier.fillMaxSize().padding(16.dp)) {
+                    Icon(
+                        painterResource(muscleIcon(w.logo)),
+                        contentDescription = null,
+                        tint = Work,
+                        modifier = Modifier.size(72.dp),
+                    )
+                    Spacer(Modifier.weight(1f))
                     Text(
                         w.name.ifBlank { "Sans nom" },
                         color = TextPrimary,
-                        fontSize = 19.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        maxLines = 1,
+                        fontSize = 18.sp,
+                        lineHeight = 21.sp,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 2,
                         overflow = TextOverflow.Ellipsis,
                     )
-                    Spacer(Modifier.height(2.dp))
                     Text(
-                        workoutSummary(w),
+                        if (w.items.size == 1) "1 exo" else "${w.items.size} exos",
                         color = TextSecondary,
-                        fontSize = 14.sp,
+                        fontSize = 13.sp,
                         style = Tabular,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
                     )
                 }
                 if (w.items.isNotEmpty()) {
-                    CircleIconButton(
-                        icon = R.drawable.ic_play,
-                        container = Work,
-                        content = Bg,
-                        size = 52,
-                        description = "Lancer la séance",
-                    ) { WorkoutRunStore.start(context, w) }
+                    Box(Modifier.align(Alignment.TopEnd).padding(10.dp)) {
+                        CircleIconButton(
+                            icon = R.drawable.ic_play,
+                            container = Work,
+                            content = Bg,
+                            size = 48,
+                            description = "Lancer la séance",
+                        ) { WorkoutRunStore.start(context, w) }
+                    }
                 }
             }
         }
     }
-}
-
-/** « 5 exos · 38 min · Pecs, Bras » */
-private fun workoutSummary(w: Workout): String {
-    val n = w.items.size
-    if (n == 0) return "Aucun exo"
-    val minutes = (w.items.sumOf { WorkoutStore.configFor(it).totalSec } + 30) / 60
-    val muscles = w.items.mapNotNull { WorkoutStore.exercise(it.exerciseId)?.muscle }.distinct().joinToString(", ") { it.label }
-    return listOf("$n exo${if (n > 1) "s" else ""}", "$minutes min", muscles).filter { it.isNotBlank() }.joinToString(" · ")
-}
-
-/** Nom du chrono d'un exo : le preset choisi, ou « Par défaut ». */
-private fun chronoLabel(item: WorkoutItem, presets: List<Preset>): String {
-    val preset = item.presetId?.let { id -> presets.firstOrNull { it.id == id } }
-    val name = preset?.config?.name?.ifBlank { "Sans nom" } ?: "Par défaut"
-    return "$name · ${WorkoutStore.configFor(item).summary()}"
 }
 
 // ---------------------------------------------------------------- Éditeur de séance
@@ -183,11 +199,13 @@ fun WorkoutEditor(initial: Workout, isNew: Boolean, onClose: () -> Unit) {
     val context = LocalContext.current
     val presets by PresetStore.presets.collectAsState()
     var name by remember(initial.id) { mutableStateOf(initial.name) }
+    var logo by remember(initial.id) { mutableStateOf(initial.logo) }
     val items = remember(initial.id) { mutableStateListOf<WorkoutItem>().apply { addAll(initial.items) } }
-    var open by remember(initial.id) { mutableStateOf<Int?>(null) }
     var picking by remember { mutableStateOf(false) }
-
-    val draft = Workout(id = initial.id, name = name, items = items.toList())
+    // Exo dont on règle le chrono (feuille du bas) ; le dernier reste affiché pendant la fermeture.
+    var chronoFor by remember { mutableStateOf<Int?>(null) }
+    val lastChrono = remember { mutableStateOf(0) }
+    chronoFor?.let { lastChrono.value = it }
 
     val head: @Composable () -> Unit = {
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -200,7 +218,10 @@ fun WorkoutEditor(initial: Workout, isNew: Boolean, onClose: () -> Unit) {
                 fontWeight = FontWeight.SemiBold,
                 modifier = Modifier
                     .pressable {
-                        WorkoutStore.upsert(context, draft.copy(name = name.trim().ifBlank { "Ma séance" }))
+                        WorkoutStore.upsert(
+                            context,
+                            Workout(id = initial.id, name = name.trim().ifBlank { "Ma séance" }, logo = logo, items = items.toList()),
+                        )
                         onClose()
                     }
                     .clip(RoundedCornerShape(50))
@@ -226,33 +247,34 @@ fun WorkoutEditor(initial: Workout, isNew: Boolean, onClose: () -> Unit) {
             },
             modifier = Modifier.fillMaxWidth(),
         )
-        Text(workoutSummary(draft), color = TextSecondary, fontSize = 16.sp, style = Tabular, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Spacer(Modifier.height(16.dp))
+        Label("Logo")
+        LogoPicker(logo) { logo = it }
     }
     val hint: @Composable () -> Unit = {
         Text(
-            "Pendant la séance, tu choisis l'exo suivant dans l'ordre que tu veux, et tu peux le remplacer si la machine est prise. Touche un exo pour changer son chrono.",
+            "Chaque exo prend le chrono par défaut des séances (onglet Presets). Touche un exo pour lui donner un autre preset.",
             color = TextSecondary,
             fontSize = 13.sp,
             modifier = Modifier.padding(top = 16.dp, start = 4.dp, end = 4.dp),
         )
     }
     val list: @Composable () -> Unit = {
-        items.forEachIndexed { i, item ->
-            EditorItemRow(
-                index = i,
-                item = item,
-                presets = presets,
-                open = open == i,
-                onToggle = { open = if (open == i) null else i },
-                onPreset = { items[i] = item.copy(presetId = it) },
-                onRemove = {
-                    open = null
-                    items.removeAt(i)
-                },
+        Label(if (items.size == 1) "1 exo" else "${items.size} exos")
+        TileGrid(
+            items = items.toList(),
+            extra = { m -> AddTile(m) { picking = true } },
+        ) { i, item, m ->
+            val e = WorkoutStore.exercise(item.exerciseId)
+            val preset = item.presetId?.let { id -> presets.firstOrNull { it.id == id } }
+            ExerciseTile(
+                name = e?.name ?: "Exo supprimé",
+                muscle = e?.muscle,
+                modifier = m,
+                footer = preset?.config?.name?.ifBlank { "Sans nom" },
+                onClick = { chronoFor = i },
             )
-            Spacer(Modifier.height(8.dp))
         }
-        AddChip("Ajouter des exos") { picking = true }
     }
     val deleteBlock: @Composable () -> Unit = {
         if (!isNew) {
@@ -306,7 +328,26 @@ fun WorkoutEditor(initial: Workout, isNew: Boolean, onClose: () -> Unit) {
             }
         }
 
-        // Bibliothèque d'exos : deuxième feuille, par-dessus l'éditeur.
+        // Chrono d'un exo : petite feuille qui monte du bas.
+        Sheet(visible = chronoFor != null, onClose = { chronoFor = null }) {
+            val i = lastChrono.value
+            items.getOrNull(i)?.let { item ->
+                ChronoChooser(
+                    item = item,
+                    presets = presets,
+                    onPick = {
+                        items[i] = item.copy(presetId = it)
+                        chronoFor = null
+                    },
+                    onRemove = {
+                        chronoFor = null
+                        items.removeAt(i)
+                    },
+                )
+            }
+        }
+
+        // Bibliothèque d'exos : deuxième feuille, plein écran, par-dessus l'éditeur.
         AnimatedVisibility(
             visible = picking,
             enter = slideInVertically(tween(300, easing = EaseDrawer)) { it },
@@ -324,103 +365,104 @@ fun WorkoutEditor(initial: Workout, isNew: Boolean, onClose: () -> Unit) {
     }
 }
 
-/** Un exo dans l'éditeur ; touché, il déplie le choix du chrono. */
+/** Choix du logo de la séance : une rangée de carrés, le choisi passe au vert. */
 @Composable
-private fun EditorItemRow(
-    index: Int,
+private fun LogoPicker(selected: Muscle?, onSelect: (Muscle?) -> Unit) {
+    val haptic = LocalHapticFeedback.current
+    Row(
+        Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        (listOf<Muscle?>(null) + Muscle.entries).forEach { m ->
+            val active = m == selected
+            val bg by animateColorAsState(if (active) Work else Surface, tween(150, easing = EaseOut), label = "logoBg")
+            val fg by animateColorAsState(if (active) Bg else Work, tween(150, easing = EaseOut), label = "logoFg")
+            Box(
+                Modifier
+                    .size(60.dp)
+                    .pressable {
+                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        onSelect(m)
+                    }
+                    .clip(RoundedCornerShape(18.dp))
+                    .background(bg),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(painterResource(muscleIcon(m)), contentDescription = m?.label ?: "Corps entier", tint = fg, modifier = Modifier.size(44.dp))
+            }
+        }
+    }
+}
+
+/** Chrono d'un exo : par défaut ou un preset, avec les temps (c'est le seul endroit où ils apparaissent). */
+@Composable
+private fun ChronoChooser(
     item: WorkoutItem,
     presets: List<Preset>,
-    open: Boolean,
-    onToggle: () -> Unit,
-    onPreset: (String?) -> Unit,
+    onPick: (String?) -> Unit,
     onRemove: () -> Unit,
 ) {
-    val exercise = WorkoutStore.exercise(item.exerciseId)
-    Column(
+    val e = WorkoutStore.exercise(item.exerciseId)
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Icon(painterResource(muscleIcon(e?.muscle)), contentDescription = null, tint = Work, modifier = Modifier.size(44.dp))
+        Spacer(Modifier.width(12.dp))
+        Text(
+            e?.name ?: "Exo",
+            color = TextPrimary,
+            fontSize = 20.sp,
+            fontWeight = FontWeight.Bold,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+        )
+    }
+    Spacer(Modifier.height(16.dp))
+    Label("Chrono")
+    ChronoOption("Par défaut des séances", PresetStore.sessionDefault().summary(), item.presetId == null) { onPick(null) }
+    presets.filter { it.id != PresetStore.defaultId.value }.forEach { p ->
+        ChronoOption(p.config.name.ifBlank { "Sans nom" }, p.config.summary(), item.presetId == p.id) { onPick(p.id) }
+    }
+    Spacer(Modifier.height(8.dp))
+    Text(
+        "Retirer de la séance",
+        color = Danger,
+        fontSize = 15.sp,
+        fontWeight = FontWeight.Medium,
+        textAlign = TextAlign.Center,
+        modifier = Modifier.fillMaxWidth().pressable(onRemove).padding(12.dp),
+    )
+}
+
+@Composable
+private fun ChronoOption(title: String, subtitle: String, selected: Boolean, onClick: () -> Unit) {
+    val circle by animateColorAsState(if (selected) Work else SurfaceHigh, tween(150, easing = EaseOut), label = "opt")
+    Row(
         Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(20.dp))
-            .background(Surface),
+            .pressable(onClick)
+            .padding(bottom = 6.dp)
+            .clip(RoundedCornerShape(16.dp))
+            .background(if (selected) SurfaceHigh else Bg)
+            .padding(horizontal = 14.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
     ) {
-        Row(
-            Modifier
-                .fillMaxWidth()
-                .pressable(onToggle)
-                .padding(start = 16.dp, end = 4.dp, top = 10.dp, bottom = 10.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Text(
-                "${index + 1}",
-                color = TextSecondary,
-                fontSize = 15.sp,
-                fontWeight = FontWeight.Medium,
-                style = Tabular,
-                modifier = Modifier.width(24.dp),
-            )
-            Column(Modifier.weight(1f)) {
-                Text(
-                    exercise?.name ?: "Exo supprimé",
-                    color = TextPrimary,
-                    fontSize = 16.sp,
-                    fontWeight = FontWeight.Medium,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                Text(
-                    chronoLabel(item, presets),
-                    color = if (item.presetId != null) Work else TextSecondary,
-                    fontSize = 13.sp,
-                    style = Tabular,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
-            SmallClose("Retirer", onRemove)
+        Column(Modifier.weight(1f)) {
+            Text(title, color = TextPrimary, fontSize = 16.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(subtitle, color = TextSecondary, fontSize = 13.sp, style = Tabular, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
-        AnimatedVisibility(
-            visible = open,
-            enter = fadeIn(tween(200, easing = EaseOut)) + expandVertically(tween(200, easing = EaseOut)),
-            exit = fadeOut(tween(120)) + shrinkVertically(tween(180, easing = EaseOut)),
-        ) {
-            Column(Modifier.padding(bottom = 12.dp)) {
-                Text(
-                    "CHRONO",
-                    color = TextSecondary,
-                    fontSize = 11.sp,
-                    letterSpacing = 1.5.sp,
-                    modifier = Modifier.padding(start = 16.dp, bottom = 8.dp),
-                )
-                Row(
-                    Modifier
-                        .fillMaxWidth()
-                        .horizontalScroll(rememberScrollState())
-                        .padding(horizontal = 12.dp),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    ChoiceChip("Par défaut", item.presetId == null) { onPreset(null) }
-                    presets.forEach { p ->
-                        ChoiceChip(p.config.name.ifBlank { "Sans nom" }, item.presetId == p.id) { onPreset(p.id) }
-                    }
-                }
-                if (presets.isEmpty()) {
-                    Text(
-                        "Crée des presets dans l'onglet Presets pour les associer ici.",
-                        color = TextSecondary,
-                        fontSize = 12.sp,
-                        modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 8.dp),
-                    )
-                }
-            }
+        Spacer(Modifier.width(12.dp))
+        Box(Modifier.size(24.dp).clip(CircleShape).background(circle), contentAlignment = Alignment.Center) {
+            if (selected) Icon(painterResource(R.drawable.ic_check), contentDescription = null, tint = Bg, modifier = Modifier.size(16.dp))
         }
     }
 }
 
 // ---------------------------------------------------------------- Bibliothèque d'exos
 
-/** Bibliothèque : filtre par muscle, sélection multiple, création d'un exo perso. */
+/** Bibliothèque : tuiles avec juste le nom et le logo, filtre par muscle, sélection multiple. */
 @Composable
 private fun ExercisePicker(onClose: () -> Unit, onAdd: (List<String>) -> Unit) {
     val context = LocalContext.current
+    val haptic = LocalHapticFeedback.current
     val custom by WorkoutStore.customExercises.collectAsState()
     var filter by remember { mutableStateOf<Muscle?>(null) }
     val selected = remember { mutableStateListOf<String>() }
@@ -478,16 +520,38 @@ private fun ExercisePicker(onClose: () -> Unit, onAdd: (List<String>) -> Unit) {
         }
         Spacer(Modifier.height(12.dp))
         LazyVerticalGrid(
-            columns = GridCells.Adaptive(minSize = 280.dp),
+            columns = GridCells.Adaptive(minSize = 100.dp),
             contentPadding = PaddingValues(24.dp, 4.dp, 24.dp, 24.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             modifier = Modifier.weight(1f),
         ) {
             items(shown, key = { it.id }) { e ->
-                PickRow(e, showMuscle = filter == null, checked = e.id in selected) {
-                    if (e.id in selected) selected.remove(e.id) else selected.add(e.id)
-                }
+                val checked = e.id in selected
+                ExerciseTile(
+                    name = e.name,
+                    muscle = e.muscle,
+                    modifier = Modifier.fillMaxWidth(),
+                    selected = checked,
+                    onClick = {
+                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        if (checked) selected.remove(e.id) else selected.add(e.id)
+                    },
+                    corner = {
+                        AnimatedVisibility(
+                            visible = checked,
+                            enter = fadeIn(tween(150, easing = EaseOut)) + scaleIn(tween(150, easing = EaseOut), initialScale = 0.6f),
+                            exit = fadeOut(tween(100)),
+                        ) {
+                            Box(
+                                Modifier.padding(8.dp).size(24.dp).clip(CircleShape).background(Work),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Icon(painterResource(R.drawable.ic_check), contentDescription = "Sélectionné", tint = Bg, modifier = Modifier.size(16.dp))
+                            }
+                        }
+                    },
+                )
             }
             item(span = { GridItemSpan(maxLineSpan) }) {
                 CreateExercise(defaultMuscle = filter ?: Muscle.PECS) { n, m ->
@@ -500,56 +564,7 @@ private fun ExercisePicker(onClose: () -> Unit, onAdd: (List<String>) -> Unit) {
     }
 }
 
-@Composable
-private fun PickRow(e: Exercise, showMuscle: Boolean, checked: Boolean, onToggle: () -> Unit) {
-    val haptic = LocalHapticFeedback.current
-    val circle by animateColorAsState(if (checked) Work else SurfaceHigh, tween(150, easing = EaseOut), label = "pick")
-    val bg by animateColorAsState(if (checked) SurfaceHigh else Surface, tween(150, easing = EaseOut), label = "pickBg")
-    Row(
-        Modifier
-            .fillMaxWidth()
-            .pressable {
-                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                onToggle()
-            }
-            .clip(RoundedCornerShape(18.dp))
-            .background(bg)
-            .padding(start = 16.dp, end = 12.dp, top = 12.dp, bottom = 12.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Column(Modifier.weight(1f)) {
-            Text(e.name, color = TextPrimary, fontSize = 16.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text(
-                (if (showMuscle) e.muscle.label + " · " else "") + e.defaultConfig.summary() + (if (e.custom) " · perso" else ""),
-                color = TextSecondary,
-                fontSize = 13.sp,
-                style = Tabular,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-        }
-        Spacer(Modifier.width(12.dp))
-        Box(Modifier.size(28.dp).clip(CircleShape).background(circle), contentAlignment = Alignment.Center) {
-            AnimatedContent(
-                targetState = checked,
-                transitionSpec = {
-                    (fadeIn(tween(150, easing = EaseOut)) + scaleIn(tween(150, easing = EaseOut), initialScale = 0.6f))
-                        .togetherWith(fadeOut(tween(80)))
-                },
-                label = "pickIcon",
-            ) { c ->
-                Icon(
-                    painterResource(if (c) R.drawable.ic_check else R.drawable.ic_add),
-                    contentDescription = if (c) "Sélectionné" else "Sélectionner",
-                    tint = if (c) Bg else TextPrimary,
-                    modifier = Modifier.size(18.dp),
-                )
-            }
-        }
-    }
-}
-
-/** « Créer un exo perso » : un champ, et le choix du muscle qui apparaît quand on écrit. */
+/** « Exo perso » : un champ, et le choix du muscle qui apparaît quand on écrit. */
 @Composable
 private fun CreateExercise(defaultMuscle: Muscle, onCreate: (String, Muscle) -> Unit) {
     var text by remember { mutableStateOf("") }
@@ -586,12 +601,7 @@ private fun CreateExercise(defaultMuscle: Muscle, onCreate: (String, Muscle) -> 
         ) {
             Column {
                 Spacer(Modifier.height(8.dp))
-                Row(
-                    Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    Muscle.entries.forEach { m -> ChoiceChip(m.label, muscle == m) { muscle = m } }
-                }
+                LogoPicker(muscle) { if (it != null) muscle = it }
                 Spacer(Modifier.height(12.dp))
                 PillButton(
                     text = "Créer et sélectionner",
@@ -610,15 +620,16 @@ private fun CreateExercise(defaultMuscle: Muscle, onCreate: (String, Muscle) -> 
 // ---------------------------------------------------------------- Séance en cours
 
 /**
- * Séance lancée : on choisit librement le prochain exo, ou un remplaçant si la machine est
- * prise. Les exos faits restent visibles, grisés.
+ * Séance lancée : les exos restants en tuiles, on touche celui qu'on veut faire. Le petit
+ * bouton ⇄ de chaque tuile propose un remplaçant si la machine est prise.
  */
 @Composable
 private fun RunScreen() {
     val context = LocalContext.current
     val run = WorkoutRunStore.run.collectAsState().value ?: return
-    @Suppress("UNUSED_VARIABLE") val presets by PresetStore.presets.collectAsState()
-    var openAlt by remember { mutableStateOf<Int?>(null) }
+    var altFor by remember { mutableStateOf<WorkoutItem?>(null) }
+    val lastAlt = remember { mutableStateOf<WorkoutItem?>(null) }
+    altFor?.let { lastAlt.value = it }
     var confirmEnd by remember { mutableStateOf(false) }
     LaunchedEffect(confirmEnd) {
         if (confirmEnd) {
@@ -646,7 +657,7 @@ private fun RunScreen() {
         )
         Spacer(Modifier.height(10.dp))
         // Une pastille par exo, comme les séries du minuteur.
-        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             repeat(run.total) { i ->
                 val c by animateColorAsState(
                     if (i < run.done.size) Work else Surface,
@@ -669,11 +680,7 @@ private fun RunScreen() {
             label = "end",
         )
         PillButton(
-            text = when {
-                allDone -> "Terminer la séance"
-                confirmEnd -> "Toucher encore pour terminer"
-                else -> "Terminer la séance"
-            },
+            text = if (confirmEnd && !allDone) "Toucher encore pour terminer" else "Terminer la séance",
             container = container,
             content = if (allDone) Bg else TextPrimary,
             modifier = Modifier.fillMaxWidth().height(56.dp),
@@ -690,195 +697,270 @@ private fun RunScreen() {
                     .background(Surface)
                     .padding(20.dp),
             ) {
-                Text("Bravo", color = Work, fontSize = 16.sp, fontWeight = FontWeight.Bold, letterSpacing = 3.sp)
+                Text("BRAVO", color = Work, fontSize = 16.sp, fontWeight = FontWeight.Bold, letterSpacing = 3.sp)
                 Text("Séance terminée", color = TextPrimary, fontSize = 22.sp, fontWeight = FontWeight.SemiBold)
             }
         } else {
-            RunLabel("Choisis ton prochain exo")
-            run.remaining.forEachIndexed { i, item ->
-                RunItemRow(
-                    item = item,
-                    open = openAlt == i,
-                    onToggleAlt = { openAlt = if (openAlt == i) null else i },
-                    onStart = { WorkoutRunStore.startExercise(context, item) },
-                    onReplace = { WorkoutRunStore.startExercise(context, item, it) },
+            Label("Choisis ton prochain exo")
+            TileGrid(run.remaining) { _, item, m ->
+                val e = WorkoutStore.exercise(item.exerciseId)
+                ExerciseTile(
+                    name = e?.name ?: "Exo supprimé",
+                    muscle = e?.muscle,
+                    modifier = m,
+                    onClick = { WorkoutRunStore.startExercise(context, item) },
+                    corner = { SwapButton { altFor = item } },
                 )
-                Spacer(Modifier.height(8.dp))
             }
         }
         if (run.done.isNotEmpty()) {
-            Spacer(Modifier.height(16.dp))
-            RunLabel("Faits")
-            run.done.forEach { DoneRow(it) }
+            Spacer(Modifier.height(20.dp))
+            Label("Faits")
+            TileGrid(run.done) { _, item, m ->
+                val e = WorkoutStore.exercise(item.exerciseId)
+                ExerciseTile(
+                    name = e?.name ?: "Exo",
+                    muscle = e?.muscle,
+                    modifier = m,
+                    dimmed = true,
+                    onClick = null,
+                    corner = {
+                        Box(
+                            Modifier.padding(8.dp).size(24.dp).clip(CircleShape).background(Work),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Icon(painterResource(R.drawable.ic_check), contentDescription = "Fait", tint = Bg, modifier = Modifier.size(16.dp))
+                        }
+                    },
+                )
+            }
         }
     }
 
-    if (isLandscape()) {
-        Row(Modifier.fillMaxSize().padding(horizontal = 24.dp, vertical = 12.dp)) {
-            Column(Modifier.weight(0.42f).fillMaxHeight()) {
+    Box(Modifier.fillMaxSize()) {
+        if (isLandscape()) {
+            Row(Modifier.fillMaxSize().padding(horizontal = 24.dp, vertical = 12.dp)) {
+                Column(Modifier.weight(0.42f).fillMaxHeight()) {
+                    header()
+                    Spacer(Modifier.weight(1f))
+                    endButton()
+                }
+                Spacer(Modifier.width(24.dp))
+                Column(Modifier.weight(0.58f).fillMaxHeight().verticalScroll(rememberScrollState())) {
+                    list()
+                    Spacer(Modifier.height(12.dp))
+                }
+            }
+        } else {
+            Column(Modifier.fillMaxSize().padding(horizontal = 24.dp, vertical = 16.dp)) {
                 header()
-                Spacer(Modifier.weight(1f))
+                Spacer(Modifier.height(20.dp))
+                Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) {
+                    list()
+                    Spacer(Modifier.height(12.dp))
+                }
+                Spacer(Modifier.height(12.dp))
                 endButton()
             }
-            Spacer(Modifier.width(24.dp))
-            Column(Modifier.weight(0.58f).fillMaxHeight().verticalScroll(rememberScrollState())) {
-                list()
-                Spacer(Modifier.height(12.dp))
-            }
         }
-    } else {
-        Column(Modifier.fillMaxSize().padding(horizontal = 24.dp, vertical = 16.dp)) {
-            header()
-            Spacer(Modifier.height(20.dp))
-            Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) {
-                list()
-                Spacer(Modifier.height(12.dp))
-            }
-            Spacer(Modifier.height(12.dp))
-            endButton()
-        }
-    }
-}
 
-/**
- * Exo restant : ▶ pour le lancer. « Machine prise ? » déplie, sous l'exo, ses remplaçants
- * (dépliage 200 ms ease-out depuis la ligne touchée, pas une fenêtre à part).
- */
-@Composable
-private fun RunItemRow(
-    item: WorkoutItem,
-    open: Boolean,
-    onToggleAlt: () -> Unit,
-    onStart: () -> Unit,
-    onReplace: (String) -> Unit,
-) {
-    val exercise = WorkoutStore.exercise(item.exerciseId)
-    var showAll by remember(item, open) { mutableStateOf(false) }
-    val swapColor by animateColorAsState(if (open) Prep else TextSecondary, tween(150, easing = EaseOut), label = "swap")
-    Column(
-        Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(20.dp))
-            .background(Surface),
-    ) {
-        Row(
-            Modifier.padding(start = 16.dp, end = 10.dp, top = 12.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Column(Modifier.weight(1f)) {
+        // Machine prise : les remplaçants en tuiles, on touche celui qu'on fait à la place.
+        Sheet(visible = altFor != null, onClose = { altFor = null }) {
+            lastAlt.value?.let { item ->
+                val e = WorkoutStore.exercise(item.exerciseId)
+                Text("MACHINE PRISE ?", color = Prep, fontSize = 12.sp, letterSpacing = 1.5.sp, fontWeight = FontWeight.SemiBold)
                 Text(
-                    exercise?.name ?: "Exo supprimé",
+                    "À la place de ${e?.name ?: "cet exo"}",
                     color = TextPrimary,
-                    fontSize = 17.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    maxLines = 1,
+                    fontSize = 20.sp,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                 )
-                Text(
-                    WorkoutStore.configFor(item).summary(),
-                    color = TextSecondary,
-                    fontSize = 13.sp,
-                    style = Tabular,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
-            CircleIconButton(R.drawable.ic_play, Work, Bg, size = 48, description = "Lancer", onClick = onStart)
-        }
-        Row(
-            Modifier
-                .pressable(onToggleAlt)
-                .padding(start = 16.dp, end = 16.dp, top = 6.dp, bottom = 12.dp)
-                .height(32.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Icon(painterResource(R.drawable.ic_swap), contentDescription = null, tint = swapColor, modifier = Modifier.size(16.dp))
-            Spacer(Modifier.width(6.dp))
-            Text(
-                if (open) "Choisis un remplaçant" else "Machine prise ?",
-                color = swapColor,
-                fontSize = 13.sp,
-                fontWeight = FontWeight.Medium,
-            )
-        }
-        AnimatedVisibility(
-            visible = open,
-            enter = fadeIn(tween(200, easing = EaseOut)) + expandVertically(tween(200, easing = EaseOut)),
-            exit = fadeOut(tween(120)) + shrinkVertically(tween(180, easing = EaseOut)),
-        ) {
-            val alternatives = WorkoutStore.alternatives(item.exerciseId)
-            Column(Modifier.padding(start = 8.dp, end = 8.dp, bottom = 8.dp)) {
-                val visible = if (showAll) alternatives else alternatives.take(4)
-                visible.forEach { alt ->
-                    Row(
-                        Modifier
-                            .fillMaxWidth()
-                            .pressable { onReplace(alt.id) }
-                            .padding(bottom = 6.dp)
-                            .clip(RoundedCornerShape(14.dp))
-                            .background(SurfaceHigh)
-                            .padding(start = 12.dp, end = 12.dp, top = 10.dp, bottom = 10.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Column(Modifier.weight(1f)) {
-                            Text(alt.name, color = TextPrimary, fontSize = 15.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            Text(
-                                WorkoutStore.configFor(item.copy(exerciseId = alt.id)).summary(),
-                                color = TextSecondary,
-                                fontSize = 12.sp,
-                                style = Tabular,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                        }
-                        Icon(painterResource(R.drawable.ic_play), contentDescription = "Lancer", tint = Work, modifier = Modifier.size(20.dp))
+                Spacer(Modifier.height(14.dp))
+                val alternatives = WorkoutStore.alternatives(item.exerciseId)
+                if (alternatives.isEmpty()) {
+                    Text("Aucun remplaçant pour cet exo.", color = TextSecondary, fontSize = 14.sp)
+                } else {
+                    TileGrid(alternatives, minTile = 96.dp) { _, alt, m ->
+                        ExerciseTile(
+                            name = alt.name,
+                            muscle = alt.muscle,
+                            modifier = m,
+                            onClick = {
+                                altFor = null
+                                WorkoutRunStore.startExercise(context, item, alt.id)
+                            },
+                        )
                     }
                 }
-                if (!showAll && alternatives.size > 4) {
-                    Text(
-                        "Voir les ${alternatives.size - 4} autres",
-                        color = TextSecondary,
-                        fontSize = 13.sp,
-                        fontWeight = FontWeight.Medium,
-                        textAlign = TextAlign.Center,
-                        modifier = Modifier.fillMaxWidth().pressable { showAll = true }.padding(10.dp),
-                    )
-                }
-                if (alternatives.isEmpty()) {
-                    Text("Aucun remplaçant pour cet exo.", color = TextSecondary, fontSize = 13.sp, modifier = Modifier.padding(8.dp))
-                }
             }
         }
     }
 }
 
+// ---------------------------------------------------------------- Tuiles
+
+/**
+ * Tuile d'exo, plus haute que large (comme un immeuble) : le logo en gros, le nom en bas,
+ * et rien d'autre. Sélectionnée : fond plus clair et bord vert.
+ */
 @Composable
-private fun DoneRow(item: WorkoutItem) {
-    Row(
-        Modifier
-            .fillMaxWidth()
-            .alpha(0.55f)
-            .padding(horizontal = 4.dp, vertical = 8.dp),
-        verticalAlignment = Alignment.CenterVertically,
+private fun ExerciseTile(
+    name: String,
+    muscle: Muscle?,
+    modifier: Modifier,
+    selected: Boolean = false,
+    dimmed: Boolean = false,
+    footer: String? = null,
+    onClick: (() -> Unit)?,
+    corner: (@Composable () -> Unit)? = null,
+) {
+    val shape = RoundedCornerShape(20.dp)
+    val bg by animateColorAsState(if (selected) SurfaceHigh else Surface, tween(150, easing = EaseOut), label = "tileBg")
+    val border by animateColorAsState(if (selected) Work else Color.Transparent, tween(150, easing = EaseOut), label = "tileBorder")
+    Box(
+        modifier
+            .aspectRatio(0.72f)
+            .alpha(if (dimmed) 0.45f else 1f)
+            .then(if (onClick != null) Modifier.pressable(onClick) else Modifier)
+            .clip(shape)
+            .background(bg)
+            .border(2.dp, border, shape),
     ) {
-        Box(Modifier.size(24.dp).clip(CircleShape).background(Work), contentAlignment = Alignment.Center) {
-            Icon(painterResource(R.drawable.ic_check), contentDescription = "Fait", tint = Bg, modifier = Modifier.size(16.dp))
+        Column(Modifier.fillMaxSize().padding(start = 10.dp, end = 10.dp, top = 14.dp, bottom = 12.dp)) {
+            Box(Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) {
+                Icon(painterResource(muscleIcon(muscle)), contentDescription = null, tint = Work, modifier = Modifier.fillMaxSize(0.9f))
+            }
+            Spacer(Modifier.height(6.dp))
+            Text(
+                name,
+                color = TextPrimary,
+                fontSize = 13.sp,
+                lineHeight = 16.sp,
+                fontWeight = FontWeight.SemiBold,
+                minLines = 2,
+                maxLines = 3,
+                overflow = TextOverflow.Ellipsis,
+            )
+            if (footer != null) {
+                Text(footer, color = Work, fontSize = 11.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
         }
-        Spacer(Modifier.width(12.dp))
-        Text(
-            WorkoutStore.exercise(item.exerciseId)?.name ?: "Exo",
-            color = TextPrimary,
-            fontSize = 15.sp,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-        )
+        if (corner != null) Box(Modifier.align(Alignment.TopEnd)) { corner() }
+    }
+}
+
+/** Dernière tuile de l'éditeur : un « + » pour ouvrir la bibliothèque. */
+@Composable
+private fun AddTile(modifier: Modifier, onClick: () -> Unit) {
+    val shape = RoundedCornerShape(20.dp)
+    Box(
+        modifier
+            .aspectRatio(0.72f)
+            .pressable(onClick)
+            .clip(shape)
+            .border(2.dp, SurfaceHigh, shape),
+        contentAlignment = Alignment.Center,
+    ) {
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            Box(Modifier.size(40.dp).clip(CircleShape).background(Work), contentAlignment = Alignment.Center) {
+                Icon(painterResource(R.drawable.ic_add), contentDescription = null, tint = Bg, modifier = Modifier.size(24.dp))
+            }
+            Spacer(Modifier.height(8.dp))
+            Text("Ajouter", color = TextPrimary, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+        }
+    }
+}
+
+/** Petit ⇄ en haut de la tuile : rond de 26 dp, zone touchable de 44 dp. */
+@Composable
+private fun SwapButton(onClick: () -> Unit) {
+    Box(Modifier.size(44.dp).pressable(onClick), contentAlignment = Alignment.Center) {
+        Box(Modifier.size(28.dp).clip(CircleShape).background(SurfaceHigh), contentAlignment = Alignment.Center) {
+            Icon(painterResource(R.drawable.ic_swap), contentDescription = "Machine prise, remplacer", tint = Prep, modifier = Modifier.size(16.dp))
+        }
+    }
+}
+
+/** Grille simple (non paresseuse) qui peut vivre dans une colonne qui défile. */
+@Composable
+private fun <T> TileGrid(
+    items: List<T>,
+    minTile: Dp = 100.dp,
+    gap: Dp = 8.dp,
+    extra: (@Composable (Modifier) -> Unit)? = null,
+    tile: @Composable (index: Int, item: T, modifier: Modifier) -> Unit,
+) {
+    BoxWithConstraints(Modifier.fillMaxWidth()) {
+        val cols = ((maxWidth + gap) / (minTile + gap)).toInt().coerceAtLeast(2)
+        val cells = ArrayList<@Composable (Modifier) -> Unit>()
+        items.forEachIndexed { i, t -> cells.add { m -> tile(i, t, m) } }
+        if (extra != null) cells.add(extra)
+        Column(verticalArrangement = Arrangement.spacedBy(gap)) {
+            cells.chunked(cols).forEach { row ->
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(gap)) {
+                    row.forEach { cell -> cell(Modifier.weight(1f)) }
+                    repeat(cols - row.size) { Spacer(Modifier.weight(1f)) }
+                }
+            }
+        }
     }
 }
 
 // ---------------------------------------------------------------- Petits composants
 
+/**
+ * Feuille du bas : voile en fondu, panneau qui monte (EaseDrawer, 300 ms) et redescend plus
+ * vite. Toucher le voile ou faire retour la referme.
+ */
 @Composable
-private fun RunLabel(text: String) {
+private fun Sheet(visible: Boolean, onClose: () -> Unit, content: @Composable ColumnScope.() -> Unit) {
+    val maxHeight = (LocalConfiguration.current.screenHeightDp * 0.8f).dp
+    Box(Modifier.fillMaxSize()) {
+        AnimatedVisibility(visible = visible, enter = fadeIn(tween(200, easing = EaseOut)), exit = fadeOut(tween(150))) {
+            Box(
+                Modifier
+                    .fillMaxSize()
+                    .background(Color.Black.copy(alpha = 0.55f))
+                    .pointerInput(Unit) { detectTapGestures { onClose() } }
+            )
+        }
+        AnimatedVisibility(
+            visible = visible,
+            modifier = Modifier.align(Alignment.BottomCenter),
+            enter = slideInVertically(tween(300, easing = EaseDrawer)) { it },
+            exit = slideOutVertically(tween(220, easing = EaseDrawer)) { it },
+        ) {
+            Column(
+                Modifier
+                    .widthIn(max = 640.dp)
+                    .fillMaxWidth()
+                    .heightIn(max = maxHeight)
+                    .clip(RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp))
+                    .background(Surface)
+                    // Les touches dans le panneau ne ferment pas la feuille.
+                    .pointerInput(Unit) { detectTapGestures { } }
+                    .verticalScroll(rememberScrollState())
+                    .padding(start = 20.dp, end = 20.dp, top = 10.dp, bottom = 24.dp),
+            ) {
+                Box(
+                    Modifier
+                        .align(Alignment.CenterHorizontally)
+                        .size(width = 36.dp, height = 4.dp)
+                        .clip(RoundedCornerShape(50))
+                        .background(SurfaceHigh)
+                )
+                Spacer(Modifier.height(16.dp))
+                content()
+            }
+        }
+    }
+    if (visible) BackHandler { onClose() }
+}
+
+@Composable
+private fun Label(text: String) {
     Text(
         text.uppercase(),
         color = TextSecondary,
@@ -905,34 +987,4 @@ private fun ChoiceChip(text: String, selected: Boolean, onClick: () -> Unit) {
             .background(bg)
             .padding(horizontal = 14.dp, vertical = 10.dp),
     )
-}
-
-/** Petit « + » vert et son libellé (même bouton que les étapes facultatives des presets). */
-@Composable
-private fun AddChip(label: String, onClick: () -> Unit) {
-    Row(
-        Modifier
-            .pressable(onClick)
-            .padding(vertical = 4.dp)
-            .clip(RoundedCornerShape(50))
-            .background(Surface)
-            .padding(start = 8.dp, end = 14.dp, top = 6.dp, bottom = 6.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Box(Modifier.size(28.dp).clip(CircleShape).background(Work), contentAlignment = Alignment.Center) {
-            Icon(painterResource(R.drawable.ic_add), contentDescription = null, tint = Bg, modifier = Modifier.size(18.dp))
-        }
-        Spacer(Modifier.width(8.dp))
-        Text(label, color = TextPrimary, fontSize = 14.sp, fontWeight = FontWeight.Medium)
-    }
-}
-
-/** Rond × de 22 dp dessiné, zone touchable de 48 dp. */
-@Composable
-private fun SmallClose(description: String, onClick: () -> Unit) {
-    Box(Modifier.size(48.dp).pressable(onClick), contentAlignment = Alignment.Center) {
-        Box(Modifier.size(24.dp).clip(CircleShape).background(SurfaceHigh), contentAlignment = Alignment.Center) {
-            Icon(painterResource(R.drawable.ic_close), contentDescription = description, tint = TextSecondary, modifier = Modifier.size(14.dp))
-        }
-    }
 }
