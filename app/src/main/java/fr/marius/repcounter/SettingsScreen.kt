@@ -158,6 +158,19 @@ fun SettingsScreen() {
                 }
             }
         }
+
+        Spacer(Modifier.height(24.dp))
+        SectionLabel("À propos")
+        Group {
+            Column(Modifier.padding(horizontal = 16.dp, vertical = 14.dp)) {
+                Text("Dessins des exercices", color = TextPrimary, fontSize = 16.sp, fontWeight = FontWeight.Medium)
+                Text(
+                    "Everkinetic (Greg Priday), licence CC BY-SA 4.0. Traits passés en blanc et recadrés pour l'app. github.com/everkinetic/data",
+                    color = TextSecondary,
+                    fontSize = 13.sp,
+                )
+            }
+        }
         Spacer(Modifier.height(24.dp))
     }
 }

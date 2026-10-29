@@ -40,3 +40,9 @@ le chrono apparaîtra dans la Now Bar ou « seulement » en notification live su
 
 Kotlin + Jetpack Compose, `minSdk 26`, `targetSdk 36`. Build : `./gradlew assembleRelease`
 (APK signé avec la clé debug pour pouvoir l'installer directement).
+
+## Crédits
+
+Dessins des exercices (`app/src/main/res/drawable-nodpi/ex_*.png`) : [Everkinetic](https://github.com/everkinetic/data)
+par Greg Priday, licence [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/). Adaptation : traits passés en
+blanc sur fond transparent et recadrés en carré ; ces images adaptées restent sous CC BY-SA 4.0.

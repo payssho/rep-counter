@@ -176,11 +176,12 @@ fun TimerScreen(s: TimerState) {
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
                 // Pendant une séance : le logo de l'exo, en haut de l'anneau, couleur de la phase.
                 if (runExercise != null) {
+                    val art = exerciseArt[runExercise.id]
                     Icon(
-                        painterResource(muscleIcon(runExercise.muscle)),
-                        contentDescription = runExercise.muscle.label,
-                        tint = accentAnimated,
-                        modifier = Modifier.size(if (landscape) 48.dp else 64.dp),
+                        painterResource(art ?: muscleIcon(runExercise.muscle)),
+                        contentDescription = runExercise.name,
+                        tint = if (art != null) TextPrimary else accentAnimated,
+                        modifier = Modifier.size(if (landscape) 64.dp else 92.dp),
                     )
                     Spacer(Modifier.height(4.dp))
                 }

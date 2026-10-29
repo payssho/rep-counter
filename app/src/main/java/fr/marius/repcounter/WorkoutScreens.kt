@@ -78,6 +78,19 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.delay
 
+/** Une couleur par muscle, comme sur les planches d'anatomie : on reconnaît le groupe d'un coup d'œil. */
+fun muscleColor(m: Muscle?): Color = when (m) {
+    Muscle.PECS -> Color(0xFFC6F432)
+    Muscle.DOS -> Color(0xFF7CC8FF)
+    Muscle.EPAULES -> Color(0xFFFFB547)
+    Muscle.BICEPS -> Color(0xFFFF7AB6)
+    Muscle.TRICEPS -> Color(0xFFB79CFF)
+    Muscle.JAMBES -> Color(0xFF4FE3C1)
+    Muscle.ABDOS -> Color(0xFFFFE066)
+    Muscle.CARDIO -> Color(0xFFFF6B6B)
+    null -> Color(0xFFC6F432)
+}
+
 /** Logo d'un muscle (null = corps entier). Silhouette en transparence, le muscle en plein. */
 fun muscleIcon(m: Muscle?): Int = when (m) {
     Muscle.PECS -> R.drawable.ic_m_pecs
@@ -146,19 +159,31 @@ private fun WorkoutList(onEdit: (Workout) -> Unit) {
             Box(
                 Modifier
                     .fillMaxWidth()
-                    .aspectRatio(0.9f)
+                    .aspectRatio(0.85f)
                     .pressable { onEdit(w) }
                     .clip(RoundedCornerShape(28.dp))
                     .background(Surface),
             ) {
+                // Dessin du premier exo qui en a un, et le logo de la séance dans sa couleur.
+                val art = w.items.firstNotNullOfOrNull { exerciseArt[it.exerciseId] }
                 Column(Modifier.fillMaxSize().padding(16.dp)) {
-                    Icon(
-                        painterResource(muscleIcon(w.logo)),
-                        contentDescription = null,
-                        tint = Work,
-                        modifier = Modifier.size(72.dp),
-                    )
-                    Spacer(Modifier.weight(1f))
+                    Box(Modifier.fillMaxWidth().weight(1f)) {
+                        if (art != null) {
+                            Icon(
+                                painterResource(art),
+                                contentDescription = null,
+                                tint = TextPrimary.copy(alpha = 0.9f),
+                                modifier = Modifier.fillMaxSize().padding(start = 36.dp, top = 4.dp, end = 8.dp, bottom = 4.dp),
+                            )
+                        }
+                        Icon(
+                            painterResource(muscleIcon(w.logo)),
+                            contentDescription = null,
+                            tint = muscleColor(w.logo),
+                            modifier = Modifier.size(if (art != null) 40.dp else 72.dp),
+                        )
+                    }
+                    Spacer(Modifier.height(8.dp))
                     Text(
                         w.name.ifBlank { "Sans nom" },
                         color = TextPrimary,
@@ -270,6 +295,7 @@ fun WorkoutEditor(initial: Workout, isNew: Boolean, onClose: () -> Unit) {
             ExerciseTile(
                 name = e?.name ?: "Exo supprimé",
                 muscle = e?.muscle,
+                art = exerciseArt[item.exerciseId],
                 modifier = m,
                 footer = preset?.config?.name?.ifBlank { "Sans nom" },
                 onClick = { chronoFor = i },
@@ -375,8 +401,8 @@ private fun LogoPicker(selected: Muscle?, onSelect: (Muscle?) -> Unit) {
     ) {
         (listOf<Muscle?>(null) + Muscle.entries).forEach { m ->
             val active = m == selected
-            val bg by animateColorAsState(if (active) Work else Surface, tween(150, easing = EaseOut), label = "logoBg")
-            val fg by animateColorAsState(if (active) Bg else Work, tween(150, easing = EaseOut), label = "logoFg")
+            val bg by animateColorAsState(if (active) muscleColor(m) else Surface, tween(150, easing = EaseOut), label = "logoBg")
+            val fg by animateColorAsState(if (active) Bg else muscleColor(m), tween(150, easing = EaseOut), label = "logoFg")
             Box(
                 Modifier
                     .size(60.dp)
@@ -404,7 +430,7 @@ private fun ChronoChooser(
 ) {
     val e = WorkoutStore.exercise(item.exerciseId)
     Row(verticalAlignment = Alignment.CenterVertically) {
-        Icon(painterResource(muscleIcon(e?.muscle)), contentDescription = null, tint = Work, modifier = Modifier.size(44.dp))
+        Icon(painterResource(muscleIcon(e?.muscle)), contentDescription = null, tint = muscleColor(e?.muscle), modifier = Modifier.size(44.dp))
         Spacer(Modifier.width(12.dp))
         Text(
             e?.name ?: "Exo",
@@ -531,6 +557,7 @@ private fun ExercisePicker(onClose: () -> Unit, onAdd: (List<String>) -> Unit) {
                 ExerciseTile(
                     name = e.name,
                     muscle = e.muscle,
+                    art = exerciseArt[e.id],
                     modifier = Modifier.fillMaxWidth(),
                     selected = checked,
                     onClick = {
@@ -707,6 +734,7 @@ private fun RunScreen() {
                 ExerciseTile(
                     name = e?.name ?: "Exo supprimé",
                     muscle = e?.muscle,
+                    art = exerciseArt[item.exerciseId],
                     modifier = m,
                     onClick = { WorkoutRunStore.startExercise(context, item) },
                     corner = { SwapButton { altFor = item } },
@@ -721,6 +749,7 @@ private fun RunScreen() {
                 ExerciseTile(
                     name = e?.name ?: "Exo",
                     muscle = e?.muscle,
+                    art = exerciseArt[item.exerciseId],
                     modifier = m,
                     dimmed = true,
                     onClick = null,
@@ -786,6 +815,7 @@ private fun RunScreen() {
                         ExerciseTile(
                             name = alt.name,
                             muscle = alt.muscle,
+                            art = exerciseArt[alt.id],
                             modifier = m,
                             onClick = {
                                 altFor = null
@@ -809,6 +839,7 @@ private fun RunScreen() {
 private fun ExerciseTile(
     name: String,
     muscle: Muscle?,
+    art: Int?,
     modifier: Modifier,
     selected: Boolean = false,
     dimmed: Boolean = false,
@@ -829,8 +860,13 @@ private fun ExerciseTile(
             .border(2.dp, border, shape),
     ) {
         Column(Modifier.fillMaxSize().padding(start = 10.dp, end = 10.dp, top = 14.dp, bottom = 12.dp)) {
+            // Le dessin de l'exo sur sa machine ; sans dessin, le logo du muscle en grand.
             Box(Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) {
-                Icon(painterResource(muscleIcon(muscle)), contentDescription = null, tint = Work, modifier = Modifier.fillMaxSize(0.9f))
+                if (art != null) {
+                    Icon(painterResource(art), contentDescription = null, tint = TextPrimary, modifier = Modifier.fillMaxSize())
+                } else {
+                    Icon(painterResource(muscleIcon(muscle)), contentDescription = null, tint = muscleColor(muscle), modifier = Modifier.fillMaxSize(0.9f))
+                }
             }
             Spacer(Modifier.height(6.dp))
             Text(
@@ -846,6 +882,15 @@ private fun ExerciseTile(
             if (footer != null) {
                 Text(footer, color = Work, fontSize = 11.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
+        }
+        // Pastille du muscle travaillé, dans sa couleur.
+        if (art != null) {
+            Icon(
+                painterResource(muscleIcon(muscle)),
+                contentDescription = muscle?.label,
+                tint = muscleColor(muscle),
+                modifier = Modifier.align(Alignment.TopStart).padding(8.dp).size(26.dp),
+            )
         }
         if (corner != null) Box(Modifier.align(Alignment.TopEnd)) { corner() }
     }
